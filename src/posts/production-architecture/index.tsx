@@ -443,7 +443,7 @@ export default function Post() {
       </p>
       <Pipeline
         stages={[
-          { icon: '🔌', title: 'Per network call', desc: 'connect 3 s, read 10–120 s', color: 'blue', detail: 'Every httpx/SDK client gets an explicit timeout. LLM calls with big outputs need longer read timeouts — or streaming.' },
+          { icon: '🔌', title: 'Per network call', desc: 'e.g. 10–120 s', color: 'blue', detail: 'Every httpx/SDK client gets an explicit timeout. LLM calls with big outputs need longer read timeouts — or streaming.' },
           { icon: '🛠️', title: 'Per tool', desc: 'e.g. 30 s', color: 'aqua', detail: 'Wrap each tool in asyncio.timeout(). On timeout, return an error to the model (“the CRM timed out”) so it can adapt instead of crashing.' },
           { icon: '🔁', title: 'Per step & max steps', desc: 'e.g. 30 steps', color: 'violet', detail: 'Cap the loop. Agents occasionally loop forever re-trying the same failing tool call.' },
           { icon: '💰', title: 'Per run budget', desc: 'e.g. $2 / 15 min', color: 'yellow', detail: 'Stop (gracefully, with a partial answer) when the run’s token/$ budget or wall-clock limit is hit.' },
@@ -525,8 +525,7 @@ export default function Post() {
           { icon: '💾', title: 'Persist & pause', desc: 'status = waiting_approval', color: 'blue', detail: 'Store the exact proposed action (tool + arguments + a hash of them) and checkpoint the run. Release the worker.' },
           { icon: '🔔', title: 'Notify', desc: 'Slack, email, in-app', color: 'orange', detail: 'Show the reviewer exactly what will happen, why the agent wants it, and the relevant context. Never just “Approve?”.' },
           { icon: '✍️', title: 'Decide', desc: 'Approve / edit / reject', color: 'yellow', detail: 'Let humans edit arguments (e.g. lower the amount). Approvals expire (e.g. 72 h) and are bound to the argument hash.' },
-          { icon: '▶️', title: 'Resume', desc: 'Signal → run continues', color: 'green', detail: 'Temporal signal / LangGraph Command(resume=…) / Inngest waitForEvent. The run continues from the exact step.' },
-          { icon: '📜', title: 'Audit', desc: 'Who approved what, when', color: 'pink', detail: 'Write an immutable record: proposer run_id, approver, original vs edited args, timestamps.' },
+          { icon: '▶️', title: 'Resume & audit', desc: 'Run continues; decision logged', color: 'green', detail: 'Temporal signal / LangGraph Command(resume=…) / Inngest waitForEvent continues the run from the exact step. Write an immutable audit record: run_id, approver, original vs edited args, timestamps.' },
         ]}
         caption="The approval flow. Click a stage for implementation notes."
       />

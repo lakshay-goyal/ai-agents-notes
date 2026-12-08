@@ -33,7 +33,7 @@ export function Pipeline({ stages, caption }: { stages: PipelineStage[]; caption
         {stages.map((s, i) => {
           const [bg, fg] = COLORS[s.color ?? 'violet']
           return (
-            <div key={i} className="flex flex-1 flex-col items-center gap-2 md:flex-row md:items-stretch">
+            <div key={i} className="flex min-w-0 flex-1 flex-col items-center gap-2 md:flex-row md:items-stretch">
               <motion.button
                 initial={{ opacity: 0, y: 14 }}
                 whileInView={{ opacity: 1, y: 0 }}
@@ -41,7 +41,7 @@ export function Pipeline({ stages, caption }: { stages: PipelineStage[]; caption
                 transition={{ delay: i * 0.08 }}
                 whileHover={{ y: -4 }}
                 onClick={() => setSel(sel === i ? null : i)}
-                className={`relative w-full flex-1 rounded-2xl border-2 bg-card p-4 text-left shadow-soft transition ${sel === i ? '' : 'border-transparent'}`}
+                className={`relative w-full min-w-0 flex-1 break-words rounded-2xl border-2 bg-card p-3.5 lg:p-4 text-left shadow-soft transition ${sel === i ? '' : 'border-transparent'}`}
                 style={{ borderColor: sel === i ? fg : undefined }}
               >
                 <div className="mb-2 flex h-10 w-10 items-center justify-center rounded-xl text-xl" style={{ background: bg, color: fg }}>

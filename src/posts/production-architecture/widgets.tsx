@@ -114,7 +114,7 @@ export function ReadinessChecklist() {
     <div className="not-prose my-10 overflow-hidden rounded-3xl border border-line bg-card shadow-soft">
       <div className="border-b border-line px-6 pt-5 pb-4">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <div className="font-display text-lg font-semibold text-ink">✅ Production readiness checklist</div>
+          <div className="font-display text-lg font-semibold text-ink">🚦 How ready is your agent?</div>
           <div className="text-sm text-muted">
             {done.size}/{total} · <span className="font-semibold text-ink">{verdict}</span>
           </div>

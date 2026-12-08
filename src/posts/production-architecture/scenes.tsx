@@ -26,42 +26,42 @@ const citySteps = [
     active: [],
   },
   {
-    title: '① The front gate: API gateway',
+    title: 'The front gate: API gateway',
     body: 'The browser sends the request over HTTPS. The gateway checks the login token (who are you? which tenant?), applies rate limits, and rejects junk before it costs you a single LLM token.',
     active: ['user', 'gateway'],
   },
   {
-    title: '② The agent API writes things down, then answers fast',
+    title: 'The agent API writes things down, then answers fast',
     body: 'The agent service loads the session from Redis, inserts a run row in Postgres (with an idempotency key so a double-click does not create two runs), and replies “202 Accepted, here is your run_id” in ~50 ms.',
     active: ['api', 'redis', 'postgres'],
   },
   {
-    title: '③ The job goes into the queue',
+    title: 'The job goes into the queue',
     body: 'The heavy work is a message on a queue, not a hanging HTTP request. If every worker is busy, the job simply waits its turn instead of timing out.',
     active: ['api', 'queue'],
   },
   {
-    title: '④ A worker picks it up and runs the agent loop',
+    title: 'A worker picks it up and runs the agent loop',
     body: 'A worker process claims the job. The loop (think → act → observe) runs here, checkpointing its progress to Postgres after every step so a crash never loses more than one step.',
     active: ['queue', 'workers', 'postgres'],
   },
   {
-    title: '⑤ Thinking: every model call goes through the LLM gateway',
+    title: 'Thinking: every model call goes through the LLM gateway',
     body: 'One gateway holds the API keys, retries, timeouts, per-tenant budgets and provider fallbacks. If the primary provider returns 529 / overloaded, the call is retried elsewhere without the agent noticing.',
     active: ['workers', 'llmgw', 'llm'],
   },
   {
-    title: '⑥ Acting: tools, retrieval and sandboxes',
+    title: 'Acting: tools, retrieval and sandboxes',
     body: 'The agent searches the vector DB for relevant clauses, runs analysis code inside an isolated sandbox, and saves the generated report to object storage (big files never go in Postgres).',
     active: ['workers', 'vector', 'sandbox', 'storage'],
   },
   {
-    title: '⑦ Live progress streams back to the browser',
+    title: 'Live progress streams back to the browser',
     body: 'Each step is published to Redis; the agent API relays it to the browser over Server-Sent Events, so the user watches “Reading page 31 of 80…” instead of a frozen spinner.',
     active: ['workers', 'redis', 'api', 'gateway', 'user'],
   },
   {
-    title: '⑧ Watching everything: observability',
+    title: 'Watching everything: observability',
     body: 'Every hop emits OpenTelemetry traces, logs and metrics (tokens, cost, latency, errors) tagged with the same run_id — so when a customer says “it was slow”, you can see exactly which step was slow.',
     active: ['obs', 'api', 'workers'],
   },
@@ -277,7 +277,7 @@ export function DurableFlow() {
                 dim={!(isActive(`s${i}`) && isActive('journal'))}
               />
             ))}
-            <IsoConnector from={v(3.3, -4.3, 0.7)} to={v(3.3, -0.9, 1.0)} color="orange" active={isActive('human')} dim={isDim('human')} />
+            <IsoConnector from={v(3.3, 3.0, 0.6)} to={v(3.3, 0.9, 0.5)} color="orange" active={isActive('human')} dim={isDim('human')} />
             {STEP_NAMES.map((name, i) => {
               const st = STATE_STYLE[states[i]]
               const q = pt((i - 2) * 3.3, 0)
@@ -299,7 +299,7 @@ export function DurableFlow() {
             <IsoDatabase {...pt(0, 6)} z={0.25} color="aqua" label="Event history (journal)" sublabel="append-only" {...p('journal')} />
             <IsoServer {...(() => { const q = pt(-6.6, 6); return { x: q.x - 0.4, y: q.y - 0.4 } })()} z={0.25} s={0.8} units={2} label={step >= 2 ? 'Worker A 💀' : 'Worker A'} {...p('workerA')} />
             <IsoServer {...(() => { const q = pt(6.6, 6); return { x: q.x - 0.4, y: q.y - 0.4 } })()} z={0.25} s={0.8} units={2} label="Worker B" {...p('workerB')} />
-            <IsoPerson {...pt(3.3, -5)} z={0} label="Manager ✍️" labelPos="top" {...p('human')} />
+            <IsoPerson {...pt(3.3, 3.7)} z={0} label="Manager ✍️" {...p('human')} />
           </IsoScene>
         )
       }}
