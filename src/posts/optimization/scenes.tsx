@@ -1,0 +1,165 @@
+import {
+  FlowPlayer,
+  IsoBlock,
+  IsoConnector,
+  IsoCylinder,
+  IsoDocs,
+  IsoLabel,
+  IsoOrb,
+  IsoPerson,
+  IsoPlatform,
+  IsoScene,
+  IsoServer,
+  IsoText,
+} from '@/kit'
+
+/* -------------------------------------------------------------------------- */
+/*  1. The context snowball — each step re-sends everything before it          */
+/* -------------------------------------------------------------------------- */
+
+export function SnowballScene() {
+  const cols = [0, 1, 2, 3, 4, 5]
+  const GAP = 1.7
+  return (
+    <IsoScene unit={40} maxHeight={430} label="Six stacks of blocks that grow taller with each agent step, showing context re-sent on every call">
+      <IsoPlatform x={-0.6} y={-0.6} w={cols.length * GAP + 0.5} d={2.2} />
+      <IsoText x={-0.3} y={1.45} z={0.25} text="ONE AGENT RUN →" size={12} color="#b9ae9c" />
+      {cols.map((i) => {
+        const x = i * GAP
+        const hist = 0.32 * i
+        let z = 0.25
+        const tools = <IsoBlock key={`t${i}`} x={x} y={0} z={z} h={0.3} color="yellow" label={`Step ${i + 1}`} />
+        z += 0.3
+        const sys = <IsoBlock key={`s${i}`} x={x} y={0} z={z} h={0.3} color="violet" labelPos="none" />
+        z += 0.3
+        const h = hist > 0 ? <IsoBlock key={`h${i}`} x={x} y={0} z={z} h={hist} color="blue" labelPos="none" /> : null
+        z += hist
+        const fresh = <IsoBlock key={`f${i}`} x={x} y={0} z={z} h={0.32} color="orange" labelPos="none" />
+        return [tools, sys, h, fresh]
+      })}
+      <IsoLabel x={5 * GAP + 0.5} y={0.5} z={3.6} text="36k tokens" sub="sent on step 12" variant="dark" />
+      <IsoLabel x={0.5} y={0.5} z={1.75} text="8.5k" sub="step 1" />
+    </IsoScene>
+  )
+}
+
+/* -------------------------------------------------------------------------- */
+/*  2. Prompt caching, step by step                                            */
+/* -------------------------------------------------------------------------- */
+
+const cacheSteps = [
+  {
+    title: 'Request 1: the model reads the whole prompt',
+    body: 'Tools (yellow), system prompt (violet), history (blue) and the new message (orange) all get processed from scratch. You pay full input price — plus a small premium (1.25× on Anthropic for the 5-minute cache) to save the work.',
+    active: ['tools', 'sys', 'hist', 'msg', 'p1', 'llm'],
+  },
+  {
+    title: 'The prefix’s “thinking state” is saved',
+    body: 'The provider stores the model’s internal key/value state for the prefix up to your cache breakpoint. Think: a bookmark of everything the model already understood.',
+    active: ['cache', 'p2', 'tools', 'sys', 'hist'],
+  },
+  {
+    title: 'Request 2: same prefix → cache hit',
+    body: 'Next step, the prefix is byte-for-byte identical. The model loads the saved state instead of recomputing it. Those tokens cost ~0.1× (0.05× on Claude Opus 5.5 / Sonnet 5.5) and arrive faster. Only the new message is fresh work.',
+    active: ['cache', 'p3', 'msg', 'llm'],
+  },
+  {
+    title: 'Oops: a timestamp in the system prompt',
+    body: 'Caching is a prefix match. Change ONE byte early on (a date, a random ID, re-ordered tools) and everything after that point is a miss. Keep stable stuff first, volatile stuff last.',
+    active: ['oops', 'sys'],
+  },
+  {
+    title: 'Idle too long → evicted',
+    body: 'Entries live for a TTL (5 minutes by default on Anthropic, refreshed on every hit; a 1-hour option costs 2× to write). OpenAI’s newer models default to 30 minutes, with a 12-hour option. After that, you pay to write again.',
+    active: ['cache', 'clock'],
+  },
+]
+
+export function CachingFlow() {
+  return (
+    <FlowPlayer title="How prompt caching works" steps={cacheSteps}>
+      {({ isActive, isDim }) => (
+        <IsoScene unit={42} maxHeight={380} label="A prompt stack, a cache store and the model">
+          <IsoPlatform x={0} y={0} w={10.5} d={4} />
+          {/* the prompt stack */}
+          <IsoBlock x={1} y={1.5} z={0.25} w={1.4} d={1.4} h={0.45} color="yellow" topText="" label="Prompt" sublabel="tools · system · history · msg" active={isActive('tools')} dim={isDim('tools')} />
+          <IsoBlock x={1} y={1.5} z={0.7} w={1.4} d={1.4} h={0.45} color="violet" labelPos="none" active={isActive('sys')} dim={isDim('sys')} />
+          <IsoBlock x={1} y={1.5} z={1.15} w={1.4} d={1.4} h={0.7} color="blue" labelPos="none" active={isActive('hist')} dim={isDim('hist')} />
+          <IsoBlock x={1} y={1.5} z={1.85} w={1.4} d={1.4} h={0.35} color="orange" labelPos="none" icon="💬" active={isActive('msg')} dim={isDim('msg')} />
+          {/* the oops block */}
+          <IsoBlock x={-0.6} y={0.2} z={0.25} w={0.8} d={0.8} h={0.5} color="red" icon="⏰" label="now()" active={isActive('oops')} dim={isDim('oops')} />
+          {/* cache */}
+          <IsoCylinder x={5.4} y={0.9} z={0.25} r={0.7} h={1.1} rings={2} color="aqua" icon="🗂️" label="KV cache" sublabel="prefix → saved state" active={isActive('cache')} dim={isDim('cache')} />
+          <IsoBlock x={6.6} y={-0.2} z={0.25} w={0.7} d={0.7} h={0.5} color="white" icon="⏳" label="TTL" labelPos="top" active={isActive('clock')} dim={isDim('clock')} />
+          {/* model */}
+          <IsoOrb x={8.6} y={2.4} z={0.8} r={0.75} icon="🧠" label="LLM" active={isActive('llm')} dim={isDim('llm')} />
+          <IsoConnector from={[2.6, 2.6, 1]} to={[8, 2.6, 1]} color="orange" active={isActive('p1')} dim={isDim('p1')} />
+          <IsoConnector from={[2.6, 1.8, 1]} to={[4.7, 1.1, 0.9]} color="aqua" active={isActive('p2')} dim={isDim('p2')} />
+          <IsoConnector from={[6.1, 1.1, 0.9]} to={[8.1, 2.1, 1.2]} color="green" active={isActive('p3')} dim={isDim('p3')} />
+        </IsoScene>
+      )}
+    </FlowPlayer>
+  )
+}
+
+/* -------------------------------------------------------------------------- */
+/*  3. Routing / cascade                                                       */
+/* -------------------------------------------------------------------------- */
+
+const cascadeSteps = [
+  { title: 'A request comes in', body: '“What are your opening hours?” — or maybe “Refactor this 2,000-line module.” Very different difficulty.', active: ['user', 'c0'] },
+  {
+    title: 'The router decides',
+    body: 'A cheap classifier (rules, embeddings, or a tiny model) guesses difficulty. Easy → small model. Clearly hard → big model straight away.',
+    active: ['router', 'c1', 'c3'],
+  },
+  { title: 'Small model tries first', body: 'Most traffic is easy. The small model costs ~20–40× less per token than the flagship and answers faster.', active: ['small', 'c1'] },
+  {
+    title: 'A check gates the answer',
+    body: 'A verifier (schema validation, unit tests, a confidence score, or an LLM judge) decides if the answer is good enough.',
+    active: ['check', 'c2'],
+  },
+  { title: 'Escalate only when needed', body: 'If the check fails, the same request goes to the big model. You pay twice for those — so this only wins when most requests pass at step 3.', active: ['big', 'c4'] },
+]
+
+export function CascadeFlow() {
+  return (
+    <FlowPlayer title="A model cascade: small first, escalate on doubt" steps={cascadeSteps}>
+      {({ isActive, isDim }) => (
+        <IsoScene unit={42} maxHeight={400} label="A router sends requests to a small model with a checker, escalating to a big model">
+          <IsoPlatform x={0} y={0} w={11} d={5.5} />
+          <IsoPerson x={1} y={2.8} z={0.25} label="Request" active={isActive('user')} dim={isDim('user')} />
+          <IsoBlock x={3} y={2.3} z={0.25} w={1.1} d={1.1} h={0.8} color="yellow" icon="🔀" label="Router" active={isActive('router')} dim={isDim('router')} />
+          <IsoOrb x={6.4} y={0.9} z={0.5} r={0.45} color="green" icon="🐇" label="Small model" sublabel="Haiku-class" active={isActive('small')} dim={isDim('small')} />
+          <IsoBlock x={8.8} y={0.4} z={0.25} w={0.9} d={0.9} h={0.7} color="aqua" icon="✅" label="Check" active={isActive('check')} dim={isDim('check')} />
+          <IsoOrb x={7.3} y={4.4} z={0.5} r={0.7} color="violet" icon="🧠" label="Big model" sublabel="Opus-class" active={isActive('big')} dim={isDim('big')} />
+          <IsoConnector from={[1.4, 2.85, 0.7]} to={[3, 2.85, 0.7]} color="orange" active={isActive('c0')} dim={isDim('c0')} />
+          <IsoConnector from={[4.1, 2.6, 0.7]} to={[6.1, 1.1, 0.8]} color="green" label="easy" active={isActive('c1')} dim={isDim('c1')} />
+          <IsoConnector from={[6.9, 0.9, 0.8]} to={[8.8, 0.85, 0.6]} color="aqua" active={isActive('c2')} dim={isDim('c2')} />
+          <IsoConnector from={[4.1, 3.2, 0.7]} to={[6.8, 4.3, 0.9]} color="violet" label="hard" active={isActive('c3')} dim={isDim('c3')} />
+          <IsoConnector from={[9.25, 1.3, 0.6]} to={[7.6, 4.0, 0.9]} color="red" dashed label="fail → escalate" active={isActive('c4')} dim={isDim('c4')} />
+        </IsoScene>
+      )}
+    </FlowPlayer>
+  )
+}
+
+/* -------------------------------------------------------------------------- */
+/*  4. Batch API conveyor                                                      */
+/* -------------------------------------------------------------------------- */
+
+export function BatchScene() {
+  return (
+    <IsoScene unit={40} maxHeight={330} label="Thousands of requests uploaded as one batch, processed within 24 hours at half price">
+      <IsoPlatform x={0} y={0} w={11} d={3.2} />
+      <IsoDocs x={0.8} y={1} z={0.25} count={5} label="10,000 requests" sublabel="one .jsonl / API call" />
+      <IsoBlock x={3.6} y={0.9} z={0.25} w={2.4} d={1.2} h={0.35} color="slate" topText="QUEUE" label="Batch job" sublabel="up to 24h, usually much faster" />
+      <IsoServer x={7.1} y={1} z={0.25} s={1} units={3} label="Spare capacity" />
+      <IsoDocs x={9.4} y={1} z={0.25} count={5} color="green" label="Results" sublabel="keyed by custom_id" />
+      <IsoConnector from={[1.8, 1.5, 0.5]} to={[3.6, 1.5, 0.5]} color="blue" packets={3} duration={1.6} />
+      <IsoConnector from={[6, 1.5, 0.5]} to={[7.1, 1.5, 0.6]} color="blue" packets={2} duration={1.6} />
+      <IsoConnector from={[8.1, 1.5, 0.6]} to={[9.4, 1.5, 0.5]} color="green" packets={2} duration={1.6} />
+      <IsoLabel x={6} y={1.5} z={2.7} text="−50% on every token" variant="dark" />
+    </IsoScene>
+  )
+}
