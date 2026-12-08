@@ -43,26 +43,26 @@ export function WorkshopScene() {
         const dim = (id: string) => !built(id)
         return (
           <IsoScene unit={38} maxHeight={430} label="Workshop bench where the agent is assembled piece by piece">
-            <IsoPlatform x={0} y={0} w={10} d={9} color="paper" />
-            <IsoText x={0.3} y={8.7} z={0.25} text="WORKBENCH" size={12} color="#b9ae9c" />
+            <IsoPlatform x={0} y={0} w={10} d={10} color="paper" />
+            <IsoText x={0.3} y={9.7} z={0.25} text="WORKBENCH" size={12} color="#b9ae9c" />
 
             {/* wires */}
-            <IsoConnector from={[4.5, 4.5, 0.9]} to={[2.2, 2.2, 1.1]} color="violet" dim={dim('llm') || dim('loop')} active={isNew('loop')} bidirectional />
-            <IsoConnector from={[4.2, 4.8, 0.6]} to={[2.1, 5.6, 0.6]} color="blue" dim={dim('tools') || dim('loop')} active={isNew('loop')} bidirectional />
-            <IsoConnector from={[5, 4.6, 0.6]} to={[7.1, 3.0, 0.6]} color="aqua" dim={dim('memory')} active={isNew('memory')} bidirectional />
-            <IsoConnector from={[5, 5, 0.6]} to={[6.6, 7.3, 0.6]} color="orange" dim={dim('stream')} active={isNew('stream')} packets={3} duration={1.4} />
-            <IsoConnector from={[5.1, 4.9, 0.4]} to={[8, 5.6, 0.4]} color="slate" dim={dim('trace')} active={isNew('trace')} dashed />
+            <IsoConnector from={[4.6, 4.6, 0.9]} to={[2.1, 2.1, 1.1]} color="violet" dim={dim('llm') || dim('loop')} active={isNew('loop')} bidirectional />
+            <IsoConnector from={[4.3, 4.9, 0.6]} to={[1.8, 5.0, 0.6]} color="blue" dim={dim('tools') || dim('loop')} active={isNew('loop')} bidirectional />
+            <IsoConnector from={[5.0, 4.5, 0.6]} to={[6.2, 1.7, 0.6]} color="aqua" dim={dim('memory')} active={isNew('memory')} bidirectional />
+            <IsoConnector from={[4.7, 5.2, 0.6]} to={[4.4, 8.6, 0.6]} color="orange" dim={dim('stream')} active={isNew('stream')} packets={3} duration={1.4} />
+            <IsoConnector from={[5.2, 5.0, 0.4]} to={[8.0, 3.9, 0.4]} color="slate" dim={dim('trace')} active={isNew('trace')} />
 
-            <IsoOrb x={1.6} y={1.6} z={0.6} r={0.62} icon="🧠" label="Claude API" sublabel="claude-sonnet-5-5" active={isNew('llm')} dim={dim('llm')} />
-            <IsoBlock x={0.7} y={4.4} z={0.25} w={1} d={1} h={0.7} color="blue" icon="🧮" label="calculate" active={isNew('tools')} dim={dim('tools')} />
-            <IsoBlock x={0.7} y={6.3} z={0.25} w={1} d={1} h={0.7} color="blue" icon="🕒" label="current_time" active={isNew('tools')} dim={dim('tools')} />
-            <IsoAgent x={4.1} y={4.1} z={0.25} s={1.15} label="agent loop" sublabel="max_steps = 8" active={isNew('loop')} dim={dim('loop')} />
-            <IsoBlock x={4.3} y={1} z={0.25} w={1.1} d={1.1} h={0.55} color="yellow" icon="🛡️" label="retries · timeouts" active={isNew('safety')} dim={dim('safety')} />
-            <IsoDatabase x={7.6} y={2.6} z={0.25} label="notes.json" active={isNew('memory')} dim={dim('memory')} />
-            <IsoPerson x={6.8} y={7.6} z={0.25} label="you" active={isNew('stream')} dim={dim('stream')} />
-            <IsoServer x={8.2} y={5.3} z={0.25} s={0.8} units={2} label="trace.jsonl" active={isNew('trace')} dim={dim('trace')} />
-            <IsoBlock x={2.6} y={7.2} z={0.25} w={1} d={1} h={0.5} color="green" icon="✅" label="pytest" active={isNew('tests')} dim={dim('tests')} />
-            <IsoCloud x={9.2} y={8.6} z={1.6} s={0.9} icon="⚡" label="FastAPI /chat" active={isNew('api')} dim={dim('api')} />
+            <IsoOrb x={1.5} y={1.5} z={0.6} r={0.62} icon="🧠" label="Claude API" sublabel="claude-sonnet-5-5" active={isNew('llm')} dim={dim('llm')} />
+            <IsoBlock x={3.2} y={0.3} z={0.25} w={1.1} d={1.1} h={0.55} color="yellow" icon="🛡️" label="retries · timeouts" active={isNew('safety')} dim={dim('safety')} />
+            <IsoBlock x={0.3} y={4.0} z={0.25} w={0.9} d={0.9} h={0.7} color="blue" icon="🧮" label="calculate" active={isNew('tools')} dim={dim('tools')} />
+            <IsoBlock x={0.5} y={5.8} z={0.25} w={0.9} d={0.9} h={0.7} color="blue" icon="🕒" label="current_time" active={isNew('tools')} dim={dim('tools')} />
+            <IsoAgent x={4.2} y={4.2} z={0.25} s={1.15} label="agent loop" sublabel="max_steps = 8" active={isNew('loop')} dim={dim('loop')} />
+            <IsoDatabase x={6.4} y={1.2} z={0.25} label="notes.json" active={isNew('memory')} dim={dim('memory')} />
+            <IsoServer x={8.0} y={3.2} z={0.25} s={0.8} units={2} label="trace.jsonl" active={isNew('trace')} dim={dim('trace')} />
+            <IsoBlock x={8.2} y={6.2} z={0.25} w={0.9} d={0.9} h={0.5} color="green" icon="✅" label="pytest" active={isNew('tests')} dim={dim('tests')} />
+            <IsoCloud x={7.0} y={8.4} z={1.3} s={0.85} icon="⚡" label="FastAPI /chat" active={isNew('api')} dim={dim('api')} />
+            <IsoPerson x={4.2} y={9.0} z={0.25} label="you" active={isNew('stream')} dim={dim('stream')} />
           </IsoScene>
         )
       }}
@@ -89,17 +89,17 @@ export function LoopIterationPlayer() {
     <FlowPlayer title="🔁 One trip around the loop — scene ↔ code" steps={LOOP_STEPS}>
       {({ step, isActive, isDim }) => (
         <div>
-          <IsoScene unit={40} maxHeight={270} label="User, agent loop, Claude, tool and message list">
-            <IsoPlatform x={0} y={0} w={9.5} d={3.6} />
-            <IsoConnector from={[1.4, 2.4, 0.7]} to={[3.2, 2.0, 0.7]} color="orange" dim={isDim('user')} active={isActive('user')} bidirectional />
-            <IsoConnector from={[4.4, 1.6, 0.8]} to={[5.6, 0.9, 1.0]} color="violet" dim={isDim('llm')} active={isActive('llm')} bidirectional />
-            <IsoConnector from={[4.6, 2.2, 0.6]} to={[7.4, 2.4, 0.6]} color="blue" dim={isDim('tool')} active={isActive('tool')} bidirectional />
-            <IsoConnector from={[4.0, 2.7, 0.5]} to={[4.4, 3.0, 0.4]} color="aqua" arrow={false} dim={isDim('msgs')} active={isActive('msgs')} />
-            <IsoPerson x={0.9} y={2.3} z={0.25} label="user" active={isActive('user')} dim={isDim('user')} />
-            <IsoAgent x={3.4} y={1.5} z={0.25} label="your loop" active={isActive('loop')} dim={isDim('loop')} />
-            <IsoOrb x={6.2} y={0.7} z={0.7} r={0.55} icon="🧠" label="Claude" active={isActive('llm')} dim={isDim('llm')} />
-            <IsoBlock x={7.6} y={1.9} z={0.25} h={0.7} color="blue" icon="🧮" label="calculate()" active={isActive('tool')} dim={isDim('tool')} />
-            <IsoDocs x={4.6} y={2.9} z={0.25} s={0.8} count={step + 1} label="messages[]" active={isActive('msgs')} dim={isDim('msgs')} />
+          <IsoScene unit={44} maxHeight={320} label="User, agent loop, Claude, tool and message list">
+            <IsoPlatform x={0} y={0} w={6} d={6} />
+            <IsoConnector from={[1.5, 4.9, 0.6]} to={[2.6, 3.4, 0.6]} color="orange" dim={isDim('user')} active={isActive('user')} bidirectional />
+            <IsoConnector from={[2.7, 2.7, 0.9]} to={[1.4, 1.4, 1.2]} color="violet" dim={isDim('llm')} active={isActive('llm')} bidirectional />
+            <IsoConnector from={[3.4, 2.7, 0.6]} to={[4.6, 1.7, 0.6]} color="blue" dim={isDim('tool')} active={isActive('tool')} bidirectional />
+            <IsoConnector from={[3.3, 3.3, 0.5]} to={[4.3, 4.3, 0.4]} color="aqua" dim={isDim('msgs')} active={isActive('msgs')} />
+            <IsoOrb x={0.9} y={0.9} z={0.7} r={0.55} icon="🧠" label="Claude" active={isActive('llm')} dim={isDim('llm')} />
+            <IsoBlock x={4.5} y={0.8} z={0.25} h={0.7} color="blue" icon="🧮" label="calculate()" active={isActive('tool')} dim={isDim('tool')} />
+            <IsoAgent x={2.5} y={2.5} z={0.25} label="your loop" active={isActive('loop')} dim={isDim('loop')} />
+            <IsoPerson x={1.0} y={4.8} z={0.25} label="user" active={isActive('user')} dim={isDim('user')} />
+            <IsoDocs x={4.3} y={4.3} z={0.25} s={0.8} count={Math.min(step + 1, 5)} label="messages[]" active={isActive('msgs')} dim={isDim('msgs')} />
           </IsoScene>
           <div className="mt-2">
             <CodeBlock title="the loop (step ③)" code={loopCode} highlight={LOOP_STEPS[step].lines} />

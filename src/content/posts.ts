@@ -49,7 +49,7 @@ export const POSTS: PostMeta[] = [
 
   // ── Part 3 — Building agents
   { slug: 'agent-patterns', n: 7, title: 'Agent design patterns', subtitle: 'Prompt chaining, routing, ReAct, plan-and-execute, reflection & more.', emoji: '🧩', part: 'building', minutes: 18, level: 'Intermediate', load: () => import('@/posts/agent-patterns') },
-  { slug: 'build-from-scratch', n: 8, title: 'Build an agent from scratch', subtitle: 'No frameworks: a real tool-using agent in ~150 lines of Python.', emoji: '🔨', part: 'building', minutes: 22, level: 'Intermediate', load: () => import('@/posts/build-from-scratch') },
+  { slug: 'build-from-scratch', n: 8, title: 'Build an agent from scratch', subtitle: 'No frameworks: a real, tested tool-using agent in ~270 lines of Python — then served with FastAPI.', emoji: '🔨', part: 'building', minutes: 22, level: 'Intermediate', load: () => import('@/posts/build-from-scratch') },
   { slug: 'multi-agent-systems', n: 9, title: 'Multi-agent systems', subtitle: 'Orchestrators, handoffs, swarms — and when one agent is better than five.', emoji: '👥', part: 'building', minutes: 16, level: 'Advanced', load: () => import('@/posts/multi-agent-systems') },
 
   // ── Part 4 — Frameworks
