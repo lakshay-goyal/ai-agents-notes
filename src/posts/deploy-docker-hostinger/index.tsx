@@ -138,7 +138,7 @@ export default function Post() {
         <Term tip="Server-Sent Events: a simple HTTP standard where the server keeps the response open and pushes 'data: ...' lines to the client as they happen. Perfect for streaming LLM tokens.">SSE</Term>{' '}
         (see <PostLink to="production-architecture" /> for why streaming matters).
       </p>
-      <CodeBlock code={C.appMain} lang="python" title="app/main.py" highlight={[17, 21, 30]} caption="Two health endpoints: /health says the process is alive; /ready says it can actually serve (DB + Redis reachable)." />
+      <CodeBlock code={C.appMain} lang="python" title="app/main.py" highlight={[16, 20, 24]} caption="Two health endpoints: /health says the process is alive; /ready says it can actually serve (DB + Redis reachable)." />
       <p>
         A Docker image is built in <strong>layers</strong>. Each instruction in the Dockerfile adds one. Docker caches layers, and when you rebuild
         it only redoes layers <em>from the first changed one onwards</em>. That’s why we copy the dependency lockfile and install packages{' '}
@@ -199,7 +199,7 @@ export default function Post() {
       <Figure caption="Compose puts every service on a private network where they find each other by name (db, redis). Only the API is reachable from the host, and only via localhost." wide>
         <ComposeStackScene />
       </Figure>
-      <CodeBlock code={C.compose} lang="yaml" title="compose.yaml" highlight={[8, 18, 19]} />
+      <CodeBlock code={C.compose} lang="yaml" title="compose.yaml" highlight={[6, 7, 19]} />
       <p>The important lines:</p>
       <ul>
         <li>
@@ -260,8 +260,9 @@ export default function Post() {
       <p>
         You have three broad choices. None is “best”. They trade money for effort in different ways.
       </p>
+      <Figure wide bare>
       <CompareTable
-        columns={['', '🖥️ VPS (Hostinger, Hetzner, DO)', '🧁 PaaS (Render, Railway, Fly.io)', '⚡ Serverless (Lambda, Cloud Run)']}
+        columns={['', '🖥️ VPS (Hostinger…)', '🧁 PaaS (Render, Fly…)', '⚡ Serverless (Lambda…)']}
         highlightCol={1}
         rows={[
           ['What you get', 'A Linux VM with root. You do everything.', 'Push code/image, they run it.', 'Upload a function/container; it runs per request.'],
@@ -274,6 +275,7 @@ export default function Post() {
         ]}
         caption="Agents are long-running, stateful and stream a lot, so a plain VPS fits them surprisingly well. It’s also the best way to learn what PaaS platforms hide from you."
       />
+      </Figure>
 
       <Section id="hostinger" emoji="🟣">
         Meet your Hostinger VPS
