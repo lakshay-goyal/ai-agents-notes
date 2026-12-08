@@ -11,20 +11,20 @@ import {
   IsoPlatform,
   IsoScene,
   IsoServer,
-  IsoText,
 } from '@/kit'
 
 /** Hero: text goes in, the model guesses one token, the token comes out. */
 export function HeroScene() {
   return (
-    <Figure wide caption="An LLM in one picture: text goes in, the model scores every possible next token, one token comes out — repeat.">
+    <Figure caption="An LLM in one picture: text goes in, the model scores every possible next token, one token comes out — repeat.">
       <IsoScene unit={46} maxHeight={360} label="Text flows into a language model which outputs one next token">
         <IsoPlatform x={0} y={0} w={11} d={3} />
-        <IsoText x={0.3} y={2.85} z={0.25} text="ONE STEP OF AN LLM" size={11} color="#b9ae9c" />
-        <IsoDocs x={0.8} y={0.9} z={0.25} count={3} label="“The cat sat on the”" sublabel="your text (prompt)" />
-        <IsoConnector from={[2.2, 1.5, 0.7]} to={[4.4, 1.5, 0.9]} color="orange" packets={2} label="tokens" />
-        <IsoOrb x={5.5} y={1.5} z={0.5} r={0.75} icon="🧠" label="LLM" sublabel="billions of numbers (weights)" />
-        <IsoConnector from={[6.6, 1.5, 0.9]} to={[8.4, 1.5, 0.7]} color="violet" packets={2} label="probabilities" />
+        <IsoDocs x={0.6} y={0.6} z={0.25} count={3} label="“The cat sat on the”" sublabel="your prompt" />
+        <IsoConnector from={[2.2, 1.5, 0.7]} to={[4.4, 1.5, 0.9]} color="orange" packets={2} />
+        <IsoLabel x={3.3} y={1.5} z={1.7} text="token IDs" variant="plain" />
+        <IsoOrb x={5.5} y={1.5} z={0.5} r={0.75} icon="🧠" label="LLM" sublabel="billions of weights" />
+        <IsoConnector from={[6.6, 1.5, 0.9]} to={[8.4, 1.5, 0.7]} color="violet" packets={2} />
+        <IsoLabel x={7.9} y={1.5} z={1.4} text="probabilities" variant="plain" />
         <IsoBlock x={8.6} y={1} z={0.25} w={1.4} d={1} h={0.7} color="blue" topText="mat" label="next token" sublabel="“ mat” (62%)" />
       </IsoScene>
     </Figure>
@@ -69,20 +69,20 @@ export function TrainingFlow() {
     <FlowPlayer title="🏭 How an LLM is made" steps={steps}>
       {({ isActive, isDim }) => (
         <IsoScene unit={40} maxHeight={400} label="Pipeline from training data through GPUs to an assistant model">
-          <IsoPlatform x={-0.5} y={-1.6} w={12.5} d={5.3} />
+          <IsoPlatform x={-0.5} y={-1.8} w={13.2} d={5.5} />
           <IsoConnector from={[1.6, 2.3, 0.7]} to={[3.3, 2.3, 0.7]} color="orange" active={isActive('c1')} dim={isDim('c1')} />
           <IsoConnector from={[4.9, 2.3, 0.7]} to={[6.4, 2.3, 0.7]} color="orange" active={isActive('c2')} dim={isDim('c2')} />
-          <IsoConnector from={[5.4, -0.6, 0.6]} to={[6.8, 1.4, 0.7]} color="aqua" active={isActive('c3')} dim={isDim('c3')} />
-          <IsoConnector from={[7.9, -0.6, 0.6]} to={[7.4, 1.3, 0.7]} color="pink" active={isActive('c4')} dim={isDim('c4')} />
-          <IsoConnector from={[10.3, -0.3, 0.6]} to={[8, 1.6, 0.7]} color="yellow" active={isActive('c5')} dim={isDim('c5')} />
-          <IsoConnector from={[8, 2.4, 0.7]} to={[9.6, 2.4, 0.6]} color="violet" active={isActive('c6')} dim={isDim('c6')} />
+          <IsoConnector from={[6.3, -0.9, 0.6]} to={[7, 1.4, 0.8]} color="aqua" active={isActive('c3')} dim={isDim('c3')} />
+          <IsoConnector from={[8.6, -0.9, 0.6]} to={[7.6, 1.6, 0.8]} color="pink" active={isActive('c4')} dim={isDim('c4')} />
+          <IsoConnector from={[11.2, -0.6, 0.6]} to={[7.9, 2.0, 0.8]} color="yellow" active={isActive('c5')} dim={isDim('c5')} />
+          <IsoConnector from={[7.9, 2.5, 0.7]} to={[9.6, 2.5, 0.6]} color="violet" active={isActive('c6')} dim={isDim('c6')} />
           <IsoDocs x={0.3} y={1.7} z={0.25} count={5} label="Internet-scale text" active={isActive('docs')} dim={isDim('docs')} />
           <IsoServer x={3.4} y={1.8} z={0.25} s={0.9} units={4} label="GPU cluster" active={isActive('gpus')} dim={isDim('gpus')} />
           <IsoOrb x={7.1} y={2.1} z={0.5} r={0.65} icon="🧠" label="The model" active={isActive('base')} dim={isDim('base')} />
-          <IsoPerson x={4.8} y={-1} z={0.25} label="Writers" sublabel="example chats" active={isActive('writers')} dim={isDim('writers')} />
-          <IsoPerson x={7.5} y={-1} z={0.25} label="Raters" sublabel="A vs B 👍" active={isActive('raters')} dim={isDim('raters')} />
-          <IsoBlock x={9.8} y={-1.2} z={0.25} w={1} d={1} h={0.8} color="yellow" icon="✅" label="Checkable tasks" active={isActive('rl')} dim={isDim('rl')} />
-          <IsoBlock x={9.7} y={1.8} z={0.25} w={1.3} d={1.1} h={0.6} color="blue" icon="💬" label="Assistant API" active={isActive('chat')} dim={isDim('chat')} />
+          <IsoPerson x={6.1} y={-1.3} z={0.25} label="Writers" sublabel="example chats" active={isActive('writers')} dim={isDim('writers')} />
+          <IsoPerson x={8.6} y={-1.3} z={0.25} label="Raters" sublabel="A vs B" active={isActive('raters')} dim={isDim('raters')} />
+          <IsoBlock x={10.9} y={-1.5} z={0.25} w={1} d={1} h={0.8} color="yellow" icon="✅" label="Checkable tasks" active={isActive('rl')} dim={isDim('rl')} />
+          <IsoBlock x={9.7} y={2.0} z={0.25} w={1.3} d={1.1} h={0.6} color="blue" icon="💬" label="Assistant API" active={isActive('chat')} dim={isDim('chat')} />
         </IsoScene>
       )}
     </FlowPlayer>

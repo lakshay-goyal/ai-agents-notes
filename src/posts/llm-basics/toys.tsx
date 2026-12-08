@@ -38,7 +38,7 @@ function Chip({ active, onClick, children }: { active?: boolean; onClick: () => 
 /* -------------------------------------------------------------------------- */
 
 const COMMON = new Set(
-  'the be to of and a in that have it for not on with he as you do at this but his by from they we say her she or an will my one all would there their what so up out if about who get which go me when make can like time no just him know take people into year your good some could them see other than then now look only come its over think also back after use two how our work first well way even new want because any these give day most us is are was were has had been am i hello world model token tokens agent agents claude python print def return import language large text word words cat sat mat dog'.split(
+  'the be to of and a in that have it for not on with he as you do at this but his by from they we say her she or an will my one all would there their what so up out if about who get which go me when make can like time no just him know take people into year your good some could them see other than then now look only come its over think also back after use two how our work first well way even new want because any these give day most us is are was were has had been am i hello world model token tokens agent agents claude python print def return import language large text word words cat sat mat dog important understanding language models assistant friendly travel vegetarian should jacket comfy shoes walking grilled vegetables capital france paris weather between through example different because'.split(
     ' ',
   ),
 )
@@ -57,16 +57,17 @@ function splitWord(word: string): string[] {
     for (let i = 0; i < chars.length; i += 1) out.push((i === 0 ? lead : '') + chars[i])
     return out
   }
-  if (core.length <= 5 || COMMON.has(lower)) return [word]
+  if (core.length <= 6 || COMMON.has(lower)) return [word]
   let rest = core
   const pieces: string[] = []
-  let tail = ''
-  for (const s of SUFFIXES) {
-    if (lower.endsWith(s) && lower.length - s.length >= 3) {
-      tail = rest.slice(rest.length - s.length)
-      rest = rest.slice(0, rest.length - s.length)
-      break
-    }
+  const tails: string[] = []
+  // peel off up to two suffixes ("surprisingly" -> "surpris" + "ing" + "ly")
+  for (let round = 0; round < 2; round++) {
+    const l = rest.toLowerCase()
+    const s = SUFFIXES.find((x) => l.endsWith(x) && l.length - x.length >= 4)
+    if (!s) break
+    tails.unshift(rest.slice(rest.length - s.length))
+    rest = rest.slice(0, rest.length - s.length)
   }
   let head = ''
   for (const p of PREFIXES) {
@@ -77,9 +78,14 @@ function splitWord(word: string): string[] {
     }
   }
   if (head) pieces.push(head)
-  if (rest.length <= 6) pieces.push(rest)
-  else for (let i = 0; i < rest.length; i += 4) pieces.push(rest.slice(i, i + 4))
-  if (tail) pieces.push(tail)
+  if (rest.length <= 7) pieces.push(rest)
+  else {
+    // split what's left into balanced chunks of ~4-5 characters
+    const n = Math.ceil(rest.length / 5)
+    const size = Math.ceil(rest.length / n)
+    for (let i = 0; i < rest.length; i += size) pieces.push(rest.slice(i, i + size))
+  }
+  pieces.push(...tails)
   pieces[0] = lead + pieces[0]
   return pieces
 }

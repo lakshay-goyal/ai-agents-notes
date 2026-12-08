@@ -269,10 +269,10 @@ export default function Post() {
         code={`{
   "model": "claude-sonnet-5-5",
   "max_tokens": 16000,
-  "system": "You are Pip, a cheerful travel assistant. Answer in under 50 words. Never invent prices.",
+  "system": "You are Pip, a cheerful travel assistant. Never invent prices.",
   "messages": [
     { "role": "user",      "content": "I have 2 days in Lisbon. Must-sees?" },
-    { "role": "assistant", "content": "Day 1: Alfama + São Jorge Castle at sunset. Day 2: Belém..." },
+    { "role": "assistant", "content": "Day 1: Alfama + São Jorge Castle..." },
     { "role": "user",      "content": "How much is the castle ticket?" }
   ]
 }`}
@@ -298,7 +298,7 @@ export default function Post() {
         code={`import anthropic
 
 client = anthropic.Anthropic()
-history = []  # <- THIS is the model's "memory". It lives in your program, not the model.
+history = []  # <- the "memory": it lives in YOUR program, not the model
 
 def chat(user_text: str) -> str:
     history.append({"role": "user", "content": user_text})
@@ -362,7 +362,7 @@ print(chat("What's my name and diet?"))   # works only because we resent turn 1`
     max_tokens=16000,
     thinking={"type": "adaptive", "display": "summarized"},  # show a readable summary
     output_config={"effort": "high"},   # low | medium | high | xhigh | max
-    messages=[{"role": "user", "content": "Plan a 3-city rail trip in Japan under ¥60,000."}],
+    messages=[{"role": "user", "content": "Plan a 3-city Japan rail trip on a budget."}],
 )
 
 for block in response.content:
@@ -404,8 +404,9 @@ response = client.messages.create(
     messages=[{
         "role": "user",
         "content": [   # content can be a LIST of blocks: images, documents, text...
-            {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": image_b64}},
-            {"type": "text", "text": "What's the total on this receipt, and which shop is it from?"},
+            {"type": "image",
+             "source": {"type": "base64", "media_type": "image/jpeg", "data": image_b64}},
+            {"type": "text", "text": "What's the total, and which shop is it from?"},
         ],
     }],
 )
@@ -437,7 +438,8 @@ client = anthropic.Anthropic()
 response = client.messages.parse(
     model="claude-sonnet-5-5",
     max_tokens=16000,
-    messages=[{"role": "user", "content": "Tesco, 2x milk £1.10 each, bread £1.45. Total £3.65"}],
+    messages=[{"role": "user",
+               "content": "Tesco: 2x milk £1.10 each, bread £1.45. Total £3.65"}],
     output_format=Receipt,          # the SDK turns this into a JSON schema
 )
 
@@ -589,7 +591,7 @@ print(receipt.total, receipt.currency)   # 3.65 GBP`}
 client = anthropic.Anthropic()   # reads ANTHROPIC_API_KEY from the environment
 
 response = client.messages.create(
-    model="claude-opus-5-5",     # or "claude-sonnet-5-5" / "claude-haiku-5-5" for cheaper + faster
+    model="claude-opus-5-5",     # or claude-sonnet-5-5 / claude-haiku-5-5
     max_tokens=16000,            # upper limit on the reply (thinking included)
     system="You are a concise, friendly tutor.",
     messages=[
@@ -597,7 +599,7 @@ response = client.messages.create(
     ],
 )
 
-# The reply is a LIST of content blocks (text, thinking, tool_use...). Print the text ones.
+# The reply is a LIST of content blocks (text, thinking, tool_use...)
 for block in response.content:
     if block.type == "text":
         print(block.text)
