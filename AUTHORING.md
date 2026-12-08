@@ -109,6 +109,7 @@ Colours: `violet blue orange aqua yellow pink green red slate ink paper white` o
 - Leave ~1 tile between objects so labels don't collide. Default label is under the front corner; use `labelPos="top"` for tall stacks.
 - Connector endpoints are 3D points — aim at object centres at mid-height (e.g. `[x+0.5, y+0.5, 0.6]`).
 - Use `active` / `dim` (or `isActive(id)` / `isDim(id)` inside FlowPlayer) to tell a story.
+- Objects with the same `x − y` sit in the same screen column, so their labels stack on top of each other. Spread labelled objects so `x − y` differs by ≥ 2–3 between neighbours (pills are wide).
 - Keep scenes to ≤ ~15 objects. Several small scenes > one giant one.
 - Always check the result in the browser (see below) — fix overlaps.
 
