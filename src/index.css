@@ -1,0 +1,166 @@
+@import 'tailwindcss';
+
+/* ------------------------------------------------------------------
+   Design tokens — a warm "paper notebook" blog look.
+   Use these via Tailwind classes, e.g. bg-paper, text-ink, text-muted,
+   border-line, text-accent, bg-accent-soft, font-display, font-mono.
+------------------------------------------------------------------- */
+@theme {
+  --font-sans: 'Inter Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-display: 'Fraunces Variable', Georgia, serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, Menlo, monospace;
+
+  --color-paper: #fbf8f3;
+  --color-card: #ffffff;
+  --color-ink: #1d1b26;
+  --color-ink-soft: #3d3a4b;
+  --color-muted: #6b6878;
+  --color-line: #ebe5da;
+  --color-line-strong: #d9d1c3;
+
+  --color-accent: #6a4ce2; /* violet */
+  --color-accent-soft: #efebfd;
+  --color-blue: #257de0;
+  --color-blue-soft: #e6f0fc;
+  --color-orange: #f47230;
+  --color-orange-soft: #fdeee6;
+  --color-aqua: #00b894;
+  --color-aqua-soft: #e0f6f0;
+  --color-yellow: #f2a600;
+  --color-yellow-soft: #fdf4dd;
+  --color-pink: #ee7fac;
+  --color-pink-soft: #fdeef4;
+  --color-green: #008a17;
+  --color-green-soft: #e3f3e6;
+  --color-red: #ec4647;
+  --color-red-soft: #fde9e9;
+
+  --shadow-soft: 0 1px 2px rgb(29 27 38 / 0.04), 0 8px 24px -12px rgb(29 27 38 / 0.12);
+  --shadow-lift: 0 2px 4px rgb(29 27 38 / 0.05), 0 18px 40px -18px rgb(29 27 38 / 0.25);
+}
+
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 88px;
+}
+
+body {
+  @apply bg-paper text-ink font-sans antialiased;
+  font-feature-settings: 'cv11', 'ss01';
+}
+
+::selection {
+  background: #d9d0fb;
+}
+
+/* Subtle dotted paper texture used on the page background */
+.paper-dots {
+  background-image: radial-gradient(rgb(29 27 38 / 0.07) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+/* ------------------------------------------------------------------
+   Blog prose — applied to the <article> body of every post.
+   Anything inside an element with class "not-prose" is left alone.
+   Lives in @layer components so Tailwind utilities can still override.
+------------------------------------------------------------------- */
+@layer components {
+  .prose-blog {
+    @apply text-[17.5px] leading-[1.8] text-ink-soft;
+  }
+  /* Donut scope: style text inside .prose-blog / .prose-inner, but stop at any .not-prose element. */
+  @scope (.prose-blog, .prose-inner) to (.not-prose) {
+    p {
+      @apply my-5;
+    }
+    h2 {
+      @apply font-display text-[2rem] leading-tight font-semibold text-ink mt-20 mb-4 tracking-tight;
+    }
+    h3 {
+      @apply font-display text-[1.4rem] leading-snug font-semibold text-ink mt-10 mb-3;
+    }
+    h4 {
+      @apply font-semibold text-ink mt-6 mb-2;
+    }
+    strong {
+      @apply text-ink font-semibold;
+    }
+    a {
+      @apply text-accent underline decoration-accent/30 underline-offset-4 hover:decoration-accent;
+    }
+    ul {
+      @apply my-5 pl-6 list-disc marker:text-accent/60;
+    }
+    ol {
+      @apply my-5 pl-6 list-decimal marker:text-accent marker:font-semibold;
+    }
+    li {
+      @apply my-1.5 pl-1;
+    }
+    code:not(pre > code) {
+      @apply font-mono text-[0.85em] bg-accent-soft text-accent px-1.5 py-0.5 rounded-md;
+    }
+    blockquote {
+      @apply border-l-4 border-accent/40 pl-5 italic text-muted my-6;
+    }
+    hr {
+      @apply my-12 border-line;
+    }
+  }
+  /* Callout / card bodies: same styles, tighter spacing */
+  .prose-tight :where(p, ul, ol) {
+    @apply my-2;
+  }
+  .prose-tight > :first-child {
+    @apply mt-0;
+  }
+  .prose-tight > :last-child {
+    @apply mb-0;
+  }
+}
+
+/* Iso helpers */
+.iso-float {
+  animation: iso-float 3.2s ease-in-out infinite;
+}
+@keyframes iso-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+.iso-pulse {
+  animation: iso-pulse 1.6s ease-in-out infinite;
+}
+@keyframes iso-pulse {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 0.9;
+  }
+}
+.iso-dash {
+  animation: iso-dash 1.2s linear infinite;
+}
+@keyframes iso-dash {
+  to {
+    stroke-dashoffset: -24;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .iso-float,
+  .iso-pulse,
+  .iso-dash {
+    animation: none;
+  }
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
