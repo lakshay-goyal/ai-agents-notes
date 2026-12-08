@@ -1,4 +1,4 @@
-import { FlowPlayer, IsoBlock, IsoConnector, IsoCylinder, IsoLabel, IsoOrb, IsoPerson, IsoPlatform, IsoScene, IsoServer, IsoText } from '@/kit'
+import { FlowPlayer, IsoBlock, IsoConnector, IsoCylinder, IsoOrb, IsoPerson, IsoPlatform, IsoScene, IsoServer, IsoText } from '@/kit'
 
 /** "What does a framework actually give you?" — the LLM in the middle, the six services around it. */
 export function FrameworkGivesScene() {
@@ -41,21 +41,20 @@ export function FrameworkGivesScene() {
 /** Managed platform: your agent code inside a cloud runtime with services around it. */
 export function ManagedPlatformScene() {
   return (
-    <IsoScene unit={38} maxHeight={380} label="A managed agent platform: your agent container runs in a cloud runtime, surrounded by memory, identity, tool gateway, sandboxes and observability services.">
-      <IsoPlatform x={0} y={0} w={11} d={6.5} color="#fcecc2" />
-      <IsoText x={0.3} y={6.25} z={0.25} text="MANAGED PLATFORM (e.g. AgentCore, Agent Engine)" size={11} color="#b08a2e" />
-      <IsoBlock x={4.2} y={2.2} z={0.25} w={2.4} d={2} h={0.2} color="yellow" label="Runtime" sublabel="serverless, per-session microVMs" />
-      <IsoBlock x={4.9} y={2.6} z={0.45} w={1} d={1} h={1.1} glass color="blue" icon="🤖" />
-      <IsoConnector from={[5.4, 3.1, 1]} to={[2.3, 1.2, 0.8]} color="aqua" dashed />
-      <IsoConnector from={[5.4, 3.1, 1]} to={[8.7, 1.2, 0.8]} color="blue" dashed />
-      <IsoConnector from={[5.4, 3.1, 1]} to={[9.2, 4.7, 0.7]} color="pink" dashed />
-      <IsoConnector from={[5.4, 3.1, 1]} to={[1.9, 4.7, 0.7]} color="violet" dashed />
-      <IsoCylinder x={2} y={1.0} z={0.25} r={0.5} h={0.8} rings={2} color="aqua" label="Memory" />
-      <IsoBlock x={8.3} y={0.6} z={0.25} w={1} d={1} h={0.8} color="blue" icon="🚪" label="Tool gateway" />
-      <IsoBlock x={8.7} y={4.3} z={0.25} w={1} d={1} h={0.6} color="pink" icon="🔭" label="Observability" />
-      <IsoBlock x={1.4} y={4.3} z={0.25} w={1} d={1} h={0.6} color="violet" icon="🪪" label="Identity" />
-      <IsoBlock x={5.3} y={0.2} z={0.25} w={1} d={0.8} h={0.5} color="slate" icon="🌐" label="Browser / code sandbox" labelPos="top" />
-      <IsoLabel x={5.4} y={3.1} z={2.6} text="your agent (any framework)" variant="dark" />
+    <IsoScene unit={38} maxHeight={400} label="A managed agent platform: your agent container runs in a cloud runtime, surrounded by memory, identity, tool gateway, sandboxes and observability services.">
+      <IsoPlatform x={0} y={0} w={12} d={8} color="#fcecc2" />
+      <IsoConnector from={[6, 4, 1]} to={[2, 1.6, 0.8]} color="aqua" />
+      <IsoConnector from={[6, 4, 1]} to={[10.4, 1.8, 0.8]} color="blue" />
+      <IsoConnector from={[6, 4, 1]} to={[10.3, 6.4, 0.7]} color="pink" />
+      <IsoConnector from={[6, 4, 1]} to={[1.8, 6.0, 0.7]} color="violet" />
+      <IsoConnector from={[6, 4, 1]} to={[6.3, 0.9, 0.7]} color="slate" />
+      <IsoBlock x={4.8} y={3} z={0.25} w={2.4} d={2} h={0.2} color="yellow" labelPos="none" />
+      <IsoBlock x={5.5} y={3.5} z={0.45} w={1} d={1} h={1.1} glass color="blue" icon="🤖" label="your agent (any framework)" sublabel="in an isolated runtime session" />
+      <IsoCylinder x={2} y={1.4} z={0.25} r={0.5} h={0.8} rings={2} color="aqua" label="Memory" />
+      <IsoBlock x={5.8} y={0.3} z={0.25} w={1} d={0.8} h={0.6} color="slate" icon="🌐" label="Browser & code sandbox" labelPos="top" />
+      <IsoBlock x={10} y={1.3} z={0.25} w={1} d={1} h={0.8} color="blue" icon="🚪" label="Tool gateway (MCP)" />
+      <IsoBlock x={9.8} y={6} z={0.25} w={1} d={1} h={0.6} color="pink" icon="🔭" label="Observability" />
+      <IsoBlock x={1.3} y={5.6} z={0.25} w={1} d={1} h={0.6} color="violet" icon="🪪" label="Identity & auth" />
     </IsoScene>
   )
 }

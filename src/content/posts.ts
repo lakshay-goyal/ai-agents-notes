@@ -54,7 +54,7 @@ export const POSTS: PostMeta[] = [
 
   // ── Part 4 — Frameworks
   { slug: 'frameworks-landscape', n: 10, title: 'The agent framework landscape', subtitle: 'LangGraph, OpenAI Agents SDK, Claude Agent SDK, CrewAI, Google ADK, Pydantic AI, Mastra…', emoji: '🗺️', part: 'frameworks', minutes: 18, level: 'Intermediate', load: () => import('@/posts/frameworks-landscape') },
-  { slug: 'frameworks-hands-on', n: 11, title: 'One agent, five frameworks', subtitle: 'The same research agent built side-by-side so you can feel the differences.', emoji: '🧪', part: 'frameworks', minutes: 22, level: 'Intermediate', load: () => import('@/posts/frameworks-hands-on') },
+  { slug: 'frameworks-hands-on', n: 11, title: 'One agent, seven frameworks', subtitle: 'The same research agent built in LangGraph, OpenAI Agents SDK, Claude Agent SDK, CrewAI, Pydantic AI, ADK (+ Mastra) — side by side.', emoji: '🧪', part: 'frameworks', minutes: 22, level: 'Intermediate', load: () => import('@/posts/frameworks-hands-on') },
 
   // ── Part 5 — Quality
   { slug: 'evaluation', n: 12, title: 'Evaluating agents: offline & online', subtitle: 'Datasets, graders, LLM-as-judge, trajectory evals, and evals in production.', emoji: '📏', part: 'quality', minutes: 22, level: 'Advanced', load: () => import('@/posts/evaluation') },

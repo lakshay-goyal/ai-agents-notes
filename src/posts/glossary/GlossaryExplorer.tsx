@@ -120,7 +120,7 @@ export function GlossaryExplorer() {
                 key={L}
                 disabled={!has}
                 onClick={() => jump(L)}
-                className={`h-7 w-7 rounded-md text-[12.5px] font-semibold transition ${has ? 'text-ink hover:bg-accent hover:text-white' : 'cursor-default text-line-strong'}`}
+                className={`h-7 w-[25px] rounded-md text-[12.5px] font-semibold transition ${has ? 'text-ink hover:bg-accent hover:text-white' : 'cursor-default text-line-strong'}`}
               >
                 {L}
               </button>
@@ -147,7 +147,7 @@ export function GlossaryExplorer() {
       )}
 
       {[...groups.entries()].map(([L, items]) => (
-        <section key={L} id={`gl-${L}`} className="mt-8 scroll-mt-[260px]">
+        <section key={L} id={`gl-${L}`} className="mt-8 scroll-mt-[290px]">
           <div className="mb-3 flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-ink font-display text-xl font-semibold text-white">{L}</div>
             <div className="h-px flex-1 bg-line" />

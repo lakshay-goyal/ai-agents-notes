@@ -126,7 +126,7 @@ export const TERMS: GlossaryTerm[] = [
   { term: 'Red teaming', cat: 'Security', def: 'Deliberately attacking your own agent — jailbreaks, injections, abuse — to find weaknesses before real attackers do.', link: 'security-and-guardrails' },
   { term: 'Reflection', cat: 'Building', def: 'A pattern where the agent (or a second "critic" agent) reviews its own output and revises it. Helps when there is a clear quality bar to check against.', link: 'agent-patterns' },
   { term: 'Reranker', cat: 'Memory', def: 'A second-stage model that re-scores the top retrieved chunks against the query more carefully, pushing the truly relevant ones to the top.', link: 'memory-and-rag' },
-  { term: 'Responses API', cat: 'Tools', def: 'OpenAI’s current core API for models and agents, with built-in tools (web search, file search, code interpreter, computer use, remote MCP) and server-side conversation state. Replaced the Assistants API.', link: 'frameworks-landscape' },
+  { term: 'Responses API', cat: 'Tools', def: 'OpenAI’s current core API for models and agents, with built-in tools (web search, file search, code interpreter, computer use, remote MCP) and server-side conversation state. Replaced the Assistants API, which was shut down in August 2026.', link: 'frameworks-landscape' },
   { term: 'Routing', cat: 'Building', def: 'A pattern where a first LLM call classifies the input and sends it down a specialised path (different prompt, tool set or model).', link: 'agent-patterns' },
   // ───────────── S
   { term: 'Sampling', cat: 'Basics', def: 'How the next token is chosen from the model’s probabilities. Controlled by temperature, top-p and top-k.', link: 'llm-basics' },
@@ -154,14 +154,16 @@ export const TERMS: GlossaryTerm[] = [
   { term: 'TTFT', aka: 'time to first token', cat: 'Production', def: 'How long until the first token of a response appears. The latency number users actually feel when streaming.', link: 'optimization' },
   // ───────────── V
   { term: 'Vector database', cat: 'Memory', def: 'A database built to store embeddings and quickly find the nearest ones to a query vector (e.g. pgvector, Qdrant, Pinecone, Chroma).', link: 'memory-and-rag' },
-  { term: 'Vertex AI Agent Engine', cat: 'Deployment', def: 'Google Cloud’s managed runtime for deploying and scaling agents (ADK, LangGraph and others), with managed sessions, memory bank and evaluation.', link: 'frameworks-landscape' },
+  { term: 'Vertex AI Agent Engine', aka: 'now “Agent Runtime” in Gemini Enterprise Agent Platform', cat: 'Deployment', def: 'Google Cloud’s managed runtime for deploying and scaling agents (ADK, LangGraph and others) with managed sessions and memory. Rebranded in April 2026 as Agent Runtime inside the Gemini Enterprise Agent Platform.', link: 'frameworks-landscape' },
   { term: 'VPS', aka: 'Virtual Private Server', cat: 'Deployment', def: 'A rented virtual machine (e.g. from Hostinger) where you have root access — a cheap, simple place to run a Dockerised agent.', link: 'deploy-docker-hostinger' },
   // ───────────── W
   { term: 'WebArena', cat: 'Quality', def: 'A benchmark of realistic tasks on self-hosted websites (shop, forum, GitLab, maps) that tests web-browsing agents end to end.', link: 'benchmarks' },
   { term: 'Workflow', cat: 'Basics', def: 'An LLM system where your code fixes the sequence of steps; the model fills in each step. More predictable and cheaper than an agent — use one when you can.', link: 'what-is-an-agent' },
   // ───────────── extra framework / infra names
+  { term: 'Claude Managed Agents', cat: 'Deployment', def: 'Anthropic’s hosted agent platform (public beta since April 2026): a managed Claude harness with sandboxes, sessions, memory, permissions and tracing, so you don’t run the loop yourself.', link: 'frameworks-landscape' },
+  { term: 'AutoGen', cat: 'Building', def: 'Microsoft Research’s pioneering multi-agent "conversation" framework. Now archived — its ideas live on in Microsoft Agent Framework.', link: 'frameworks-landscape' },
   { term: 'Agno', cat: 'Building', def: 'A fast, batteries-included Python framework (formerly Phidata) for agents and teams, with a runtime called AgentOS for serving them.', link: 'frameworks-landscape' },
-  { term: 'AgentKit', cat: 'Deployment', def: 'OpenAI’s toolkit for shipping agents: a visual Agent Builder, ChatKit for embeddable chat UIs, a connector registry and evals — all on top of the Responses API.', link: 'frameworks-landscape' },
+  { term: 'AgentKit', cat: 'Deployment', def: 'OpenAI’s Oct-2025 toolkit for shipping agents (Agent Builder, ChatKit, Connector Registry, Evals). In mid-2026 OpenAI wound down Agent Builder and Evals in favour of the Agents SDK; ChatKit lives on for embeddable chat UIs.', link: 'frameworks-landscape' },
   { term: 'LlamaIndex', cat: 'Building', def: 'A framework that started as the go-to RAG/data toolkit and now offers event-driven Workflows and agents over your documents.', link: 'frameworks-landscape' },
   { term: 'smolagents', cat: 'Building', def: 'Hugging Face’s tiny agent library whose star feature is CodeAgent: the model writes Python code as its actions instead of JSON tool calls.', link: 'frameworks-landscape' },
   { term: 'Strands Agents', cat: 'Building', def: 'AWS’s open-source, model-driven agent SDK: give it a model, a prompt and tools, and let the model plan. Pairs naturally with Bedrock AgentCore.', link: 'frameworks-landscape' },
