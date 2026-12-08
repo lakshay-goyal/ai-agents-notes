@@ -17,31 +17,35 @@ Built with React + Vite + TypeScript + Tailwind, with isometric SVG illustration
 4. ✍️ Prompt & context engineering · _27 min_
 5. 🛠️ Tools, function calling & MCP · _30 min_
 6. 🗄️ Memory & RAG · _30 min_
+7. 💭 Reasoning models & thinking · _27 min_
 
 **Part 3 — 🛠️ Building Agents**
-7. 🧩 Agent design patterns · _27 min_
-8. 🔨 Build an agent from scratch · _42 min_
-9. 👥 Multi-agent systems · _22 min_
+8. 🧩 Agent design patterns · _27 min_
+9. 🔨 Build an agent from scratch · _42 min_
+10. 👥 Multi-agent systems · _22 min_
+11. 🖥️ Computer-use & browser agents · _29 min_
+12. 🎙️ Voice & realtime agents · _29 min_
 
 **Part 4 — 🧰 Frameworks**
-10. 🗺️ The agent framework landscape · _24 min_
-11. 🧪 One agent, seven frameworks · _30 min_
+13. 🗺️ The agent framework landscape · _24 min_
+14. 🧪 One agent, seven frameworks · _30 min_
 
 **Part 5 — 🔬 Quality**
-12. 📏 Evaluating agents: offline & online · _32 min_
-13. 🏆 Agent benchmarks · _18 min_
-14. 🔭 Observability & tracing · _20 min_
+15. 📏 Evaluating agents: offline & online · _32 min_
+16. 🏆 Agent benchmarks · _18 min_
+17. 🔭 Observability & tracing · _20 min_
 
 **Part 6 — 🏭 Production**
-15. 🛡️ Security & guardrails · _37 min_
-16. ⚡ Optimising cost, latency & quality · _29 min_
-17. 🏗️ Production architecture · _39 min_
+18. 🛡️ Security & guardrails · _37 min_
+19. ⚡ Optimising cost, latency & quality · _29 min_
+20. 🎯 Fine-tuning & RL for agents · _32 min_
+21. 🏗️ Production architecture · _39 min_
 
 **Part 7 — 🚀 Ship It**
-18. 🐳 Deploy: Docker & a Hostinger VPS · _37 min_
-19. ☁️ Deploy: AWS · _21 min_
-20. 🏁 Capstone: zero to production · _20 min_
-21. 📖 Glossary · _12 min_
+22. 🐳 Deploy: Docker & a Hostinger VPS · _37 min_
+23. ☁️ Deploy: AWS · _21 min_
+24. 🏁 Capstone: zero to production · _20 min_
+25. 📖 Glossary · _12 min_
 
 ## Run it
 

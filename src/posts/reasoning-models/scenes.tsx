@@ -1,0 +1,196 @@
+import { FlowPlayer, IsoAgent, IsoBlock, IsoConnector, IsoDatabase, IsoDocs, IsoOrb, IsoPerson, IsoPlatform, IsoScene, IsoServer } from '@/kit'
+
+/*
+ * Layout in SCREEN units: u = right, v = down. Converted to iso floor coords:
+ *   x = v + u/√3,  y = v − u/√3     (so screen-x ∝ u, screen-y ∝ v)
+ */
+const S3 = Math.sqrt(3)
+type P3 = [number, number, number]
+const cx = (u: number, v: number) => v + u / S3
+const cy = (u: number, v: number) => v - u / S3
+const pt = (u: number, v: number, z = 0.6): P3 => [cx(u, v), cy(u, v), z]
+/** top-left corner for a w×d object centred on screen point (u, v) */
+const at = (u: number, v: number, w = 1, d = 1) => ({ x: cx(u, v) - w / 2, y: cy(u, v) - d / 2 })
+/** centre point (for orbs / cylinders / databases) */
+const ctr = (u: number, v: number) => ({ x: cx(u, v), y: cy(u, v) })
+
+/* ------------------------------ 1. Fast model vs thinking model ------------------------------ */
+export function FastVsThinkScene() {
+  const top = -2.2
+  const bot = 2.2
+  const thoughts = [6.6, 8.0, 9.4]
+  return (
+    <IsoScene unit={38} maxHeight={430} label="Two lanes: a fast model goes straight from prompt to answer; a thinking model writes several hidden reasoning blocks before answering">
+      <IsoPlatform {...at(4.2, top, 1.9, 1.9)} w={1.9} d={1.9} />
+      <IsoPlatform {...at(4.2, bot, 1.9, 1.9)} w={1.9} d={1.9} />
+
+      {/* lane A: fast */}
+      <IsoConnector from={pt(0.6, top, 0.5)} to={pt(3.4, top, 0.9)} color="orange" />
+      <IsoConnector from={pt(5.0, top, 0.9)} to={pt(11.4, top, 0.5)} color="green" packets={1} />
+      <IsoBlock {...at(0, top, 0.9, 0.9)} w={0.9} d={0.9} h={0.5} color="white" icon="❓" label="prompt" />
+      <IsoOrb {...ctr(4.2, top)} z={0.6} r={0.6} color="blue" icon="⚡" label="fast model" sublabel="answers right away" />
+      <IsoBlock {...at(12.0, top, 0.9, 0.9)} w={0.9} d={0.9} h={0.5} color="green" icon="💬" label="answer" sublabel="~1 s · few tokens" />
+
+      {/* lane B: thinking */}
+      <IsoConnector from={pt(0.6, bot, 0.5)} to={pt(3.4, bot, 0.9)} color="orange" />
+      <IsoConnector from={pt(5.0, bot, 0.9)} to={pt(11.4, bot, 0.5)} via={thoughts.map((u) => pt(u, bot, 0.6))} color="violet" packets={3} duration={4} />
+      <IsoBlock {...at(0, bot, 0.9, 0.9)} w={0.9} d={0.9} h={0.5} color="white" icon="❓" label="prompt" />
+      <IsoOrb {...ctr(4.2, bot)} z={0.6} r={0.6} color="violet" icon="🧠" label="reasoning model" sublabel="thinks first" />
+      {thoughts.map((u, i) => (
+        <IsoBlock key={u} {...at(u, bot, 0.6, 0.6)} z={0} w={0.6} d={0.6} h={0.45 + i * 0.2} color="violet" glass icon="💭" labelPos={i === 1 ? 'top' : 'none'} label={i === 1 ? 'hidden thinking tokens' : undefined} sublabel={i === 1 ? 'try · check · backtrack' : undefined} />
+      ))}
+      <IsoBlock {...at(12.0, bot, 0.9, 0.9)} w={0.9} d={0.9} h={0.5} color="green" icon="✅" label="answer" sublabel="10 s+ · many tokens" />
+    </IsoScene>
+  )
+}
+
+/* ------------------------------ 2. How reasoning is trained (RL with verifiable rewards) ------------------------------ */
+export function RLTrainingFlow() {
+  const attempts = [-2.7, -0.9, 0.9, 2.7]
+  const correct = [false, true, false, true]
+  return (
+    <FlowPlayer
+      title="🏋️ How a model learns to think: reinforcement learning on checkable problems"
+      steps={[
+        {
+          title: 'Start with problems whose answers can be checked',
+          body: 'Maths with a known final number, code with unit tests, puzzles with a verifiable solution. No one writes the reasoning; only the final answer can be checked.',
+          active: ['problems', 'model'],
+        },
+        {
+          title: 'The model tries several times',
+          body: 'For each problem it samples a group of attempts. Each attempt is a long, free-form chain of thought followed by a final answer.',
+          active: ['model', 'a0', 'a1', 'a2', 'a3'],
+        },
+        {
+          title: 'A verifier grades only the final answer',
+          body: 'A program (not a human) checks each answer: tests pass or fail, the number matches or doesn’t. Attempts 2 and 4 are right; 1 and 3 are wrong.',
+          active: ['a0', 'a1', 'a2', 'a3', 'verifier'],
+        },
+        {
+          title: 'Reward the winners, update the model',
+          body: 'Attempts that beat the group average are made more likely, worse ones less likely (this is GRPO, the algorithm DeepSeek-R1 used). Whatever the winning chains did, like checking work or backtracking, gets reinforced.',
+          active: ['verifier', 'update', 'model'],
+        },
+        {
+          title: 'Repeat millions of times: thinking emerges',
+          body: 'Nobody taught it to say “wait, let me re-check”. Those habits appear because they earn reward. Chains get longer as the model discovers that more thinking solves more problems.',
+          active: ['problems', 'model', 'a0', 'a1', 'a2', 'a3', 'verifier', 'update'],
+        },
+      ]}
+    >
+      {({ isActive, isDim, step }) => (
+        <IsoScene unit={38} maxHeight={440} label="Problems feed a model, which samples four attempts; a verifier grades them and the reward updates the model">
+          <IsoPlatform {...at(4.0, 0, 2, 2)} w={2} d={2} />
+          <IsoPlatform {...at(12.0, 0, 1.8, 1.8)} w={1.8} d={1.8} />
+          <IsoConnector from={pt(1.0, 0, 0.5)} to={pt(3.2, 0, 0.8)} color="orange" active={isActive('problems')} dim={isDim('problems')} />
+          {attempts.map((v, i) => (
+            <IsoConnector key={`in${i}`} from={pt(4.8, 0, 0.8)} to={pt(7.4, v, 0.5)} color="violet" active={isActive(`a${i}`)} dim={isDim(`a${i}`)} />
+          ))}
+          {attempts.map((v, i) => (
+            <IsoConnector key={`out${i}`} from={pt(8.6, v, 0.5)} to={pt(11.2, 0, 0.7)} color="ink" arrow={false} active={isActive(`a${i}`)} dim={isDim(`a${i}`)} />
+          ))}
+          <IsoConnector from={pt(12.0, -0.9, 1.0)} to={pt(4.0, -1.0, 1.4)} via={[pt(12.0, -4.2, 1.2), pt(4.0, -4.2, 1.2)]} color="green" dashed packets={2} active={isActive('update')} dim={isDim('update')} label="reward → update weights" />
+          <IsoDocs {...at(0.2, 0, 0.9, 0.9)} z={0} count={3} label="problems" sublabel="maths · code · puzzles" active={isActive('problems')} dim={isDim('problems')} />
+          <IsoOrb {...ctr(4.0, 0)} z={0.7} r={0.65} color="violet" icon="🧠" label="model" active={isActive('model')} dim={isDim('model')} />
+          {attempts.map((v, i) => (
+            <IsoBlock
+              key={i}
+              {...at(8.0, v, 0.8, 0.8)}
+              w={0.8}
+              d={0.8}
+              h={0.45}
+              color={step >= 2 ? (correct[i] ? 'green' : 'red') : 'white'}
+              icon={step >= 2 ? (correct[i] ? '✅' : '❌') : '💭'}
+              labelPos="none"
+              active={isActive(`a${i}`)}
+              dim={isDim(`a${i}`)}
+            />
+          ))}
+          <IsoBlock {...at(12.0, 0, 1, 1)} z={0.25} w={1} d={1} h={0.7} color="yellow" icon="🧪" label="verifier" sublabel="tests · exact match" active={isActive('verifier')} dim={isDim('verifier')} />
+        </IsoScene>
+      )}
+    </FlowPlayer>
+  )
+}
+
+/* ------------------------------ 3. Interleaved thinking in an agent loop ------------------------------ */
+export function InterleavedFlow() {
+  return (
+    <FlowPlayer
+      title="🔁 Interleaved thinking: the agent reasons between every tool call"
+      steps={[
+        { title: 'The task arrives', body: '“Checkout p99 latency doubled since 14:00. Find the cause.”', active: ['user', 'agent'] },
+        { title: '💭 Think: make a plan', body: 'Hypotheses: a slow query, a bad deploy, a noisy neighbour. Cheapest test first: look at the logs around 14:00.', active: ['agent', 'think'] },
+        { title: '🛠️ Call query_logs', body: 'pattern = "slow query", service = checkout, minutes = 120.', active: ['agent', 'logs'] },
+        { title: '💭 Think about the result', body: '“412 slow-query lines, all on orders.created_at. Started 14:02, right after deploy #812. Did #812 drop an index? Check the DB metrics before blaming it.”', active: ['agent', 'think'] },
+        { title: '🛠️ Call get_metric', body: 'metric = seq_scans on the orders table: it jumps 40× at 14:02.', active: ['agent', 'metrics'] },
+        { title: '💭 Think: verify, then decide', body: '“Two independent signals agree. Confidence is high enough. Fix: restore the index (safe, reversible).”', active: ['agent', 'think'] },
+        { title: '✅ Answer with evidence', body: 'Root cause, the two pieces of evidence, and one safe fix, delivered back to the user.', active: ['agent', 'user'] },
+      ]}
+    >
+      {({ isActive, isDim }) => (
+        <IsoScene unit={40} maxHeight={430} label="A user, an agent with a thinking bubble above it, and two tools: a log server and a metrics database">
+          <IsoPlatform {...at(4.2, 0, 2, 2)} w={2} d={2} />
+          <IsoPlatform {...at(9.4, -2.6, 1.7, 1.7)} w={1.7} d={1.7} />
+          <IsoPlatform {...at(9.4, 2.6, 1.7, 1.7)} w={1.7} d={1.7} />
+          <IsoConnector from={pt(0.7, 0, 0.6)} to={pt(3.3, 0, 0.7)} color="orange" bidirectional active={isActive('user')} dim={isDim('user')} />
+          <IsoConnector from={pt(5.0, -0.4, 0.8)} to={pt(8.6, -2.6, 0.7)} color="blue" bidirectional active={isActive('logs')} dim={isDim('logs')} />
+          <IsoConnector from={pt(5.0, 0.4, 0.8)} to={pt(8.6, 2.6, 0.6)} color="aqua" bidirectional active={isActive('metrics')} dim={isDim('metrics')} />
+          <IsoConnector from={pt(4.2, 0, 1.9)} to={pt(4.2, 0, 2.6)} color="violet" arrow={false} active={isActive('think')} dim={isDim('think')} />
+          <IsoPerson {...at(0, 0, 0.6, 0.6)} z={0} label="user" active={isActive('user')} dim={isDim('user')} />
+          <IsoAgent {...at(4.2, 0, 1, 1)} z={0.25} label="agent" sublabel="Opus 5.5 · effort high" active={isActive('agent')} dim={isDim('agent')} />
+          <IsoOrb {...ctr(4.2, 0)} z={3.0} r={0.5} color="violet" icon="💭" label="thinking" labelPos="top" float active={isActive('think')} dim={isDim('think')} />
+          <IsoServer {...at(9.4, -2.6, 0.9, 0.9)} z={0.25} s={0.8} units={3} label="query_logs" active={isActive('logs')} dim={isDim('logs')} />
+          <IsoDatabase {...ctr(9.4, 2.6)} z={0.25} s={0.85} label="get_metric" active={isActive('metrics')} dim={isDim('metrics')} />
+        </IsoScene>
+      )}
+    </FlowPlayer>
+  )
+}
+
+/* ------------------------------ 4. Signed thinking blocks: append-only vs edited history ------------------------------ */
+const CHAIN = [
+  { icon: '🙋', color: 'white', label: 'user', sub: 'the task' },
+  { icon: '🔏', color: 'violet', label: 'thinking', sub: 'signed' },
+  { icon: '🛠️', color: 'blue', label: 'tool_use', sub: '' },
+  { icon: '📦', color: 'aqua', label: 'tool_result', sub: 'your reply' },
+  { icon: '🔏', color: 'violet', label: 'thinking', sub: 'signed' },
+  { icon: '✅', color: 'green', label: 'text', sub: 'the answer' },
+] as const
+
+export function SignedChainScene({ edited = false }: { edited?: boolean }) {
+  // Laid out along the iso x-axis (screen: down-right), like a conveyor belt of turns.
+  const gap = 2.2
+  const n = CHAIN.length
+  return (
+    <IsoScene unit={46} maxHeight={360} label={edited ? 'A conversation where an earlier tool result was edited, which breaks the later signed thinking block' : 'An append-only conversation: each signed thinking block is followed by later blocks, nothing edited'}>
+      <IsoPlatform x={-0.7} y={-0.7} w={(n - 1) * gap + 2.3} d={2.3} h={0.2} />
+      {CHAIN.slice(0, -1).map((_, i) => (
+        <IsoConnector key={`c${i}`} from={[i * gap + 0.95, 0.45, 0.5]} to={[(i + 1) * gap - 0.05, 0.45, 0.5]} color={edited && i >= 3 ? 'red' : 'ink'} dashed={edited && i >= 3} />
+      ))}
+      {CHAIN.map((b, i) => {
+        const broken = edited && i === 4
+        const changed = edited && i === 3
+        return (
+          <IsoBlock
+            key={i}
+            x={i * gap}
+            y={0}
+            z={0.2}
+            w={0.9}
+            d={0.9}
+            h={b.color === 'violet' ? 0.75 : 0.5}
+            color={broken || changed ? 'red' : b.color}
+            glass={b.color === 'violet'}
+            icon={broken ? '⛔' : changed ? '✏️' : b.icon}
+            label={b.label}
+            sublabel={broken ? 'signature invalid' : changed ? 'EDITED later' : b.sub || undefined}
+            labelPos="bottom"
+            dim={edited && i === 5}
+          />
+        )
+      })}
+    </IsoScene>
+  )
+}

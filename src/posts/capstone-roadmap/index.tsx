@@ -60,7 +60,7 @@ export default function Post() {
       <Lead>
         Nineteen chapters of pieces. Now let’s build the whole thing. This capstone takes one realistic agent from a blank page to production,
         phase by phase. Each phase links to the chapter that teaches it, ends in a small deliverable, and has a “done when…” checklist so you know
-        when to move on. After that: a production-readiness checklist, a 30/60/90-day roadmap, ten project ideas and the best resources I know.
+        when to move on. After that: a production-readiness checklist, a 30/60/90-day roadmap, twelve project ideas and the best resources I know.
       </Lead>
 
       <Section id="the-project" emoji="🎯">
@@ -347,7 +347,7 @@ export default function Post() {
       </Callout>
 
       <Section id="project-ideas" emoji="🧪">
-        Ten project ideas, from easy to hard
+        Twelve project ideas, from easy to hard
       </Section>
       <Figure wide bare>
         <CompareTable
@@ -363,6 +363,8 @@ export default function Post() {
             ['8', 'Coding agent that fixes failing tests in a sandbox', 'Sandboxing, long trajectories, SWE-bench-style evals', <Badge color="orange">advanced</Badge>],
             ['9', 'Multi-agent pipeline (researcher → writer → critic) with durable state', 'Orchestration, handoffs, resumability, multi-agent failure modes', <Badge color="red">expert</Badge>],
             ['10', 'Browser/computer-use agent for a boring web workflow', 'Vision, flaky environments, safety, very careful evals', <Badge color="red">expert</Badge>],
+            ['11', 'Phone receptionist voice agent (bookings over SIP)', 'Latency budgets, turn-taking, barge-in, simulated-caller evals', <Badge color="red">expert</Badge>],
+            ['12', 'Distil your best agent into a fine-tuned small open model', 'Trace datasets, LoRA SFT, RL with verifiable rewards, tuned-vs-baseline evals', <Badge color="red">expert</Badge>],
           ]}
           caption="Do them roughly in order. Each one reuses most of the previous one’s code, and every one should have an eval set."
         />
@@ -430,7 +432,7 @@ export default function Post() {
           'Start simple (one loop, one model). Add frameworks, agents and complexity only when an eval case demands it.',
           'Security, tracing and evals aren’t end-of-project polish. They are phases in the middle of the path.',
           'Launch starts the eval flywheel: production failures become test cases every week.',
-          'Mastery = shipping: follow the 30/60/90 plan, build the ten projects in order, and write about what broke.',
+          'Mastery = shipping: follow the 30/60/90 plan, build the twelve projects in order, and write about what broke.',
         ]}
       />
 

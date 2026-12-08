@@ -459,7 +459,7 @@ export default function Post() {
       </ul>
       <Reveal title="Go deeper: making it production-grade">
         <ul>
-          <li>Give workers a proper tool loop (chapter 8’s agent) instead of a single call with server-side search.</li>
+          <li>Give workers a proper tool loop (chapter 9’s agent) instead of a single call with server-side search.</li>
           <li>Let the lead run multiple rounds: after reading findings, it may spawn follow-up workers for gaps.</li>
           <li>Persist the plan and findings to a store so a crash can resume rather than restart.</li>
           <li>Trace every agent with a shared trace ID so you can see the whole tree in your observability tool.</li>
@@ -553,7 +553,7 @@ export default function Post() {
       </ul>
 
       <p>
-        Next up: <PostLink to="frameworks-landscape" /> — the frameworks that package these loops, handoffs and supervisors for you.
+        Next up: <PostLink to="computer-use-agents" /> — agents that leave the API world behind and operate screens, browsers and apps the way people do.
       </p>
     </>
   )

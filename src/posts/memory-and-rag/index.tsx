@@ -582,7 +582,7 @@ export default function Post() {
       </ul>
 
       <p>
-        Next up: you have the building blocks — prompts, tools, memory. Time to assemble them into proven shapes. 👉 <PostLink to="agent-patterns" />
+        Next up: one last building block — the “brain” itself, and how to make it think harder when a task needs it. 👉 <PostLink to="reasoning-models" />
       </p>
     </>
   )

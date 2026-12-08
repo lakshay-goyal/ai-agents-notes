@@ -26,7 +26,7 @@ def answer(question: str, user_id: str) -> str:
         tools=[get_order_status.schema, search_web.schema],
         messages=[{"role": "user", "content": f"<docs>{docs}</docs>\\n\\n{question}"}],
     )
-    return handle_tool_calls(response)                # the loop from chapter 8
+    return handle_tool_calls(response)                # the loop from chapter 9
 `
 
 export const chainingCode = `def write_launch_post(product_notes: str) -> str:
@@ -127,7 +127,7 @@ def react(question: str, max_steps: int = 6) -> str:
         name, arg = parse_action(step)
         transcript += f"\\nObservation: {TOOLS[name](arg)}\\n"
     return "No answer within budget."
-# Today, native tool calling (chapter 8) IS ReAct: thinking = Thought, tool_use = Action,
+# Today, native tool calling (chapter 9) IS ReAct: thinking = Thought, tool_use = Action,
 # tool_result = Observation. Same loop, structured instead of parsed from text.
 `
 

@@ -50,7 +50,7 @@ export const PHASES: Phase[] = [
     title: 'Prototype the loop',
     short: 'Prototype',
     color: 'violet',
-    chapters: ['llm-basics', 'prompt-and-context-engineering', 'build-from-scratch'],
+    chapters: ['llm-basics', 'prompt-and-context-engineering', 'reasoning-models', 'build-from-scratch'],
     deliverable: 'A ~150-line agent loop with a system prompt, max-steps limit and structured logging, beating the baseline on the eval set.',
     doneWhen: [
       'The loop has a step limit, timeout and clear stop condition',
@@ -159,7 +159,7 @@ export const PHASES: Phase[] = [
     title: 'Production architecture & optimisation',
     short: 'Harden',
     color: 'yellow',
-    chapters: ['production-architecture', 'optimization'],
+    chapters: ['production-architecture', 'optimization', 'fine-tuning-and-rl'],
     deliverable: 'FastAPI service with SSE streaming, a job queue for slow work, retries/timeouts, prompt caching and model routing.',
     doneWhen: [
       'Streaming works end to end; long jobs run in a worker',
@@ -191,7 +191,7 @@ export const PHASES: Phase[] = [
     title: 'Online evals, monitoring & the flywheel',
     short: 'Flywheel',
     color: 'violet',
-    chapters: ['evaluation', 'observability'],
+    chapters: ['evaluation', 'observability', 'fine-tuning-and-rl'],
     deliverable: 'Sampled production conversations graded daily; alerts on quality, cost and errors; a weekly loop turning failures into new eval cases.',
     doneWhen: [
       'An online quality score is on a dashboard with an alert threshold',

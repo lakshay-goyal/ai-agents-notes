@@ -558,7 +558,7 @@ def cosine(a, b):
         <Step title="Prove the task is stable">Fine-tuning freezes behaviour. Don’t do it while you’re still changing the task every week.</Step>
         <Step title="Collect teacher data">Log big-model inputs/outputs in production (with consent / per your data policy) or generate them in batch, which is 50% off.</Step>
         <Step title="Filter with evals">Keep only examples that pass. Garbage in, confident garbage out.</Step>
-        <Step title="Fine-tune a small model">Via a provider’s fine-tuning API or an open-weights model (LoRA on Llama/Qwen/Mistral-class models).</Step>
+        <Step title="Fine-tune a small model">In late 2026 that mostly means LoRA on an open-weights model (Qwen, Gemma, gpt-oss…), on a hosted platform or your own GPUs — closed-model fine-tuning is largely gone. Full guide: <PostLink to="fine-tuning-and-rl" />.</Step>
         <Step title="Compare on the held-out eval set">Ship behind a flag; keep the big model as fallback for low-confidence cases.</Step>
       </Steps>
       <Callout type="warn">
@@ -825,8 +825,8 @@ def log_usage(run_id: str, step: int, model: str, resp, started: float, ended: f
       </ul>
 
       <p>
-        Next up: <PostLink to="production-architecture" />. We take this lean, fast agent and give it a real home: APIs, streaming, queues, durable
-        execution and all the plumbing that keeps it alive at 3 a.m.
+        Next up: <PostLink to="fine-tuning-and-rl" />. When prompting, caching and routing run out of road, you can change the model itself: fine-tuning,
+        preference tuning and reinforcement learning for agents.
       </p>
     </>
   )
