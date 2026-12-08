@@ -3,6 +3,7 @@ import {
   FlowPlayer,
   IsoBlock,
   IsoConnector,
+  IsoCylinder,
   IsoDatabase,
   IsoDocs,
   IsoLabel,
@@ -109,6 +110,59 @@ export function StatelessFlow() {
           <IsoDocs x={4.3} y={1.3} z={0.25} count={counts[step]} label={`messages sent: ${counts[step]}`} active={isActive('docs')} dim={isDim('docs')} />
           <IsoOrb x={9} y={1.7} z={0.5} r={0.65} icon="🧠" label="Model API" sublabel="remembers nothing" active={isActive('api')} dim={isDim('api')} />
           {step < 3 && <IsoLabel x={9} y={1.7} z={2.6} text={`call #${step + 1}`} variant="dark" />}
+        </IsoScene>
+      )}
+    </FlowPlayer>
+  )
+}
+
+/** What happens when an API call fails: retries, backoff, fallback, and errors you must NOT retry. */
+export function RetryFlow() {
+  const steps = [
+    {
+      title: '1 · The happy path',
+      body: 'Your app calls the API through the SDK’s retry layer. The rate-limit bucket has room, the model answers, you get a 200. This is 95–99% of calls — the rest of this player is about the other few percent.',
+      active: ['app', 'retry', 'bucket', 'primary', 'c1', 'c2', 'c3'],
+    },
+    {
+      title: '2 · 429: the bucket is empty',
+      body: 'You sent more requests, input tokens or output tokens per minute than your tier allows (or ramped up too fast). The API answers 429 with a retry-after header. Nothing is wrong with your request — you just have to wait.',
+      active: ['retry', 'bucket', 'c2'],
+    },
+    {
+      title: '3 · Back off exponentially, with jitter',
+      body: 'Wait, retry; wait longer, retry again (≈1 s → 2 s → 4 s, plus a random jitter so a thousand workers don’t retry in lockstep). The official SDKs already do this for 408/409/429/5xx and connection errors — you mostly tune max_retries and timeouts.',
+      active: ['app', 'retry', 'c1'],
+    },
+    {
+      title: '4 · 529 overloaded / 5xx that won’t clear',
+      body: 'If retries run out on a capacity error, degrade gracefully: switch to a fallback model, another region/provider, or put the job on a queue and tell the user it’s running late. Never spin forever.',
+      active: ['retry', 'fallback', 'c4'],
+    },
+    {
+      title: '5 · 400 / 401 / 404: never retry',
+      body: 'These are your bugs: a malformed request, a bad key, a retired model ID. Retrying just burns time. Fail fast, log the request-id, alert a human, and fix the code.',
+      active: ['app', 'logs', 'c5'],
+    },
+  ]
+  const status = ['200 OK ✅', '429 · retry-after: 7', 'wait 1s → 2s → 4s', '529 overloaded', '400 bad request']
+  return (
+    <FlowPlayer title="🧯 When an API call fails" steps={steps}>
+      {({ isActive, isDim, step }) => (
+        <IsoScene unit={36} maxHeight={400} fitKey={step} label="An app calling a model API through a retry layer, with a rate-limit bucket, a fallback model and logging">
+          <IsoPlatform x={-0.8} y={-3} w={14.6} d={10.4} />
+          <IsoConnector from={[1.4, 2.5, 0.7]} to={[3.9, 2.5, 0.6]} color="orange" packets={2} active={isActive('c1')} dim={isDim('c1')} />
+          <IsoConnector from={[5.3, 2.5, 0.6]} to={[7.4, 2.5, 0.6]} color="orange" packets={1} active={isActive('c2')} dim={isDim('c2')} />
+          <IsoConnector from={[8.6, 2.5, 0.6]} to={[11.4, 2.5, 0.8]} color="violet" packets={1} active={isActive('c3')} dim={isDim('c3')} />
+          <IsoConnector from={[5.1, 2.0, 0.8]} to={[11.8, -1.6, 0.7]} color="yellow" packets={1} dashed active={isActive('c4')} dim={isDim('c4')} />
+          <IsoConnector from={[4.3, 3.1, 0.5]} to={[2.6, 5.8, 0.5]} color="red" packets={1} active={isActive('c5')} dim={isDim('c5')} />
+          <IsoServer x={0.2} y={2} z={0.25} s={0.9} label="Your app" active={isActive('app')} dim={isDim('app')} />
+          <IsoBlock x={4} y={2} z={0.25} w={1.2} d={1} h={0.7} color="blue" icon="🔁" label="SDK retry layer" sublabel="backoff + jitter" active={isActive('retry')} dim={isDim('retry')} />
+          <IsoCylinder x={8} y={2.5} z={0.25} r={0.6} h={0.9} color="aqua" rings={2} label="Rate-limit bucket" sublabel="RPM · ITPM · OTPM" active={isActive('bucket')} dim={isDim('bucket')} />
+          <IsoOrb x={12.2} y={2.5} z={0.5} r={0.6} icon="🧠" label="Primary model" active={isActive('primary')} dim={isDim('primary')} />
+          <IsoBlock x={11.8} y={-2.4} z={0.25} w={1.2} d={1.1} h={0.6} color="yellow" icon="🪂" label="Fallback model / queue" active={isActive('fallback')} dim={isDim('fallback')} />
+          <IsoBlock x={1.8} y={5.6} z={0.25} w={1.2} d={1} h={0.5} color="red" icon="🚨" label="Logs + alert" sublabel="request-id" active={isActive('logs')} dim={isDim('logs')} />
+          <IsoLabel x={7.4} y={-1.4} z={2.2} text={status[step]} variant="dark" />
         </IsoScene>
       )}
     </FlowPlayer>

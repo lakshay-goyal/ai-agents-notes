@@ -472,3 +472,197 @@ services:
 
 volumes: { pgdata: {}, redisdata: {}, objdata: {} }
 `
+
+/* ───────────────────────── Added: tools & MCP at scale ───────────────────────── */
+
+export const TOOL_SEARCH_PY = `# tools_config.py — lazy-load tools per request instead of stuffing every schema into context
+from anthropic import AsyncAnthropic
+
+from tenants import tenant_mcp_token, tenant_tool_allowlist   # your own lookups
+
+llm = AsyncAnthropic()
+
+HOT_TOOLS = [  # the 3–5 tools used on most turns stay loaded (no search round-trip)
+    {"name": "search_kb", "description": "Search Acme's help-center articles by keywords.",
+     "input_schema": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}},
+]
+
+def build_tools(tenant_id: str, catalog: list[dict]) -> tuple[list[dict], list[dict]]:
+    allowed = tenant_tool_allowlist(tenant_id)          # enforced by CODE, not by the prompt
+    local = [{**t, "defer_loading": True} for t in catalog if t["name"] in allowed]
+    tools = [
+        {"type": "tool_search_tool_bm25_20251119", "name": "tool_search_tool_bm25"},  # never deferred
+        *HOT_TOOLS,
+        *local,                                          # sent every time, but NOT loaded into context
+        {   # every tool from the CRM MCP server starts deferred…
+            "type": "mcp_toolset", "mcp_server_name": "crm",
+            "default_config": {"defer_loading": True},
+            # …except the one we call on almost every turn
+            "configs": {"crm_lookup_customer": {"defer_loading": False}},
+        },
+    ]
+    mcp_servers = [{
+        "type": "url", "name": "crm",
+        "url": "https://mcp.internal.acme.com/crm",      # remote, stateless, behind a load balancer
+        "authorization_token": tenant_mcp_token(tenant_id),  # tenant-scoped, short-lived
+    }]
+    return tools, mcp_servers
+
+async def agent_turn(tenant_id: str, catalog: list[dict], messages: list[dict]):
+    tools, mcp_servers = build_tools(tenant_id, catalog)
+    return await llm.beta.messages.create(
+        model="claude-sonnet-5-5",
+        max_tokens=16000,
+        betas=["mcp-client-2025-11-20"],                 # MCP connector is beta; tool search is not
+        system="You can search for tools to work with orders, billing, the CRM and the help center.",
+        tools=tools,
+        mcp_servers=mcp_servers,
+        messages=messages,
+    )
+`
+
+export const TOOL_RESULT_PY = `# tool_results.py — keep tool OUTPUTS small too (they cost more context than the schemas!)
+import json
+
+MAX_RESULT_CHARS = 8_000          # ~2k tokens; tune per tool
+
+def shape_result(rows: list[dict], *, fields: list[str], cursor: str | None) -> str:
+    """Return only the fields the model needs, a page at a time, with a way to ask for more."""
+    slim = [{k: r.get(k) for k in fields} for r in rows[:20]]
+    out = {"items": slim, "total": len(rows)}
+    if cursor or len(rows) > 20:
+        out["next_cursor"] = cursor or "page:2"   # the model can call the tool again with this
+    text = json.dumps(out, ensure_ascii=False)
+    if len(text) > MAX_RESULT_CHARS:
+        # Big blobs go to object storage; the model gets a handle + a summary, not 2 MB of JSON
+        key = save_artifact(text)                 # → s3://…/tenants/<id>/runs/<run_id>/…
+        text = json.dumps({"truncated": True, "artifact": key, "preview": text[:1500]})
+    return text
+`
+
+/* ───────────────────────── Added: long-running work ───────────────────────── */
+
+export const WORKER_LIFECYCLE_PY = `# worker_loop.py — cooperative cancellation + graceful shutdown for long runs
+import asyncio
+import signal
+
+DRAINING = asyncio.Event()   # set on SIGTERM: finish the current step, then hand the run back
+
+def install_signal_handlers() -> None:
+    loop = asyncio.get_running_loop()
+    loop.add_signal_handler(signal.SIGTERM, DRAINING.set)   # Docker/ECS/K8s send SIGTERM first
+
+async def run_steps(run, db, emit):
+    for step_no in range(run.next_step, run.max_steps):
+        # 1) Did the user press "Stop"? (UI → POST /runs/{id}/cancel sets cancel_requested)
+        if await db.fetchval("SELECT cancel_requested FROM runs WHERE id=$1", run.id):
+            await db.execute("UPDATE runs SET status='cancelled' WHERE id=$1", run.id)
+            await emit("cancelled")
+            return
+        # 2) Is this worker shutting down for a deploy? Checkpoint and requeue — don't die mid-step.
+        if DRAINING.is_set():
+            await db.execute("UPDATE runs SET status='queued', next_step=$2 WHERE id=$1", run.id, step_no)
+            await requeue(run.id)
+            return
+        # 3) One step, with its own timeout (each level shorter than the one above)
+        async with asyncio.timeout(120):
+            await do_step(run, step_no, emit)
+        await db.execute("UPDATE runs SET next_step=$2 WHERE id=$1", run.id, step_no + 1)  # save point
+`
+
+export const WEBHOOK_PY = `# webhooks.py — tell the customer's system "run finished", Standard Webhooks style
+import base64, hashlib, hmac, json, time, uuid
+
+import httpx
+
+def sign(secret_b64: str, msg_id: str, ts: int, body: str) -> str:
+    key = base64.b64decode(secret_b64.removeprefix("whsec_"))
+    mac = hmac.new(key, f"{msg_id}.{ts}.{body}".encode(), hashlib.sha256).digest()
+    return "v1," + base64.b64encode(mac).decode()
+
+async def deliver(endpoint: str, secret: str, event: dict) -> None:
+    """Called from a queue job, so failures are retried with backoff (e.g. 5s, 5m, 30m, 2h, 5h…)."""
+    body = json.dumps(event, separators=(",", ":"))
+    msg_id = event["id"]                     # stable across retries → receiver can dedupe
+    ts = int(time.time())
+    async with httpx.AsyncClient(timeout=10) as http:
+        r = await http.post(endpoint, content=body, headers={
+            "content-type": "application/json",
+            "webhook-id": msg_id,
+            "webhook-timestamp": str(ts),
+            "webhook-signature": sign(secret, msg_id, ts, body),
+        })
+    r.raise_for_status()                     # non-2xx → raise → the queue retries later
+
+event = {"id": f"evt_{uuid.uuid4().hex}", "type": "run.completed",
+         "data": {"run_id": "run_123", "status": "completed", "result_url": "https://app.acme.com/runs/run_123"}}
+# Receiver side: verify the signature with a constant-time compare, reject timestamps older than ~5 min,
+# store webhook-id to ignore duplicates, return 2xx fast and do the real work asynchronously.
+`
+
+export const RESUMABLE_PY = `# Resumable SSE: write events to a Redis Stream, replay from Last-Event-ID on reconnect
+from fastapi import Header
+
+async def emit(redis, run_id: str, kind: str, data: dict) -> None:
+    # XADD returns an ever-increasing ID like "1765200000000-0" — perfect as an SSE "id:"
+    await redis.xadd(f"run:{run_id}:events", {"type": kind, "data": json.dumps(data)},
+                     maxlen=5_000, approximate=True)          # cap memory per run
+    await redis.expire(f"run:{run_id}:events", 60 * 60 * 24)   # keep 24 h for late reconnects
+
+@app.get("/runs/{run_id}/events")
+async def run_events(run_id: str, last_event_id: str | None = Header(None), user: User = Depends(current_user)):
+    await assert_owns_run(user, run_id)                         # tenant check before streaming anything
+    async def gen():
+        cursor = last_event_id or "0-0"                         # reconnect → resume after the last seen event
+        while True:
+            batch = await app.state.redis.xread({f"run:{run_id}:events": cursor}, block=15_000, count=100)
+            if not batch:
+                yield ": keep-alive\\n\\n"                       # heartbeat every 15 s for idle proxies
+                continue
+            for _stream, entries in batch:
+                for entry_id, fields in entries:
+                    cursor = entry_id
+                    yield f"id: {entry_id}\\nevent: {fields['type']}\\ndata: {fields['data']}\\n\\n"
+                    if fields["type"] in ("completed", "failed", "cancelled"):
+                        return
+    return StreamingResponse(gen(), media_type="text/event-stream", headers=SSE_HEADERS)
+`
+
+/* ───────────────────────── Added: release bundles & gateway keys ───────────────────────── */
+
+export const RELEASE_YAML = `# releases/support-agent@2026-12-08.1.yaml — ONE immutable bundle = one thing you can canary & roll back
+release: support-agent@2026-12-08.1
+model:
+  primary: claude-sonnet-5-5          # exact model ID — never "latest"
+  fallback: claude-haiku-5-5          # evaluated too (see "A fallback model is a different model")
+  effort: medium
+prompt: { id: support-agent, version: 15, sha256: 9f2c…e1 }
+tools:
+  - { name: search_kb,      version: 3 }
+  - { name: lookup_order,   version: 7 }
+  - { name: draft_refund,   version: 2, approval: "amount > 100" }
+mcp_servers:
+  - { name: crm, url: https://mcp.internal.acme.com/crm, server_version: 4.2.1, defer_loading: true }
+limits: { max_steps: 25, budget_usd: 1.50, wall_clock_s: 900 }
+eval:
+  dataset: support-golden@v31
+  task_success: 0.91                  # must be >= current release to ship
+  safety_regressions: 0
+rollout: { flag: support-agent-release, stages: [1, 5, 25, 50, 100] }
+`
+
+export const GATEWAY_KEYS_BASH = `# Issue a LiteLLM "virtual key" per service/tenant. Provider keys stay inside the gateway.
+curl -s https://llm-gw.internal/key/generate \\
+  -H "Authorization: Bearer $LITELLM_MASTER_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+        "key_alias": "tenant-42-support-agent",
+        "models": ["smart", "fast"],
+        "max_budget": 200,
+        "budget_duration": "30d",
+        "rpm_limit": 300,
+        "tpm_limit": 400000,
+        "metadata": {"tenant_id": "42", "service": "support-agent"}
+      }'
+# → {"key": "sk-…"}  Store it in your secrets manager; rotate by issuing a new key and deleting the old one.
+`

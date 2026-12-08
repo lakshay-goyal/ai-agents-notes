@@ -201,3 +201,33 @@ export function HarnessChart() {
     </ChartCard>
   )
 }
+
+/* ── Sampling noise by benchmark size (computed) ─────────────────────────────── */
+const sizes = [
+  { bench: 'Terminal-Bench 2.0 (89)', n: 89 },
+  { bench: 'MCPMark (127)', n: 127 },
+  { bench: 'SWE-bench Verified (500)', n: 500 },
+  { bench: 'SWE-bench Pro public (731)', n: 731 },
+  { bench: 'SWE-bench Pro all (1,865)', n: 1865 },
+].map((d) => ({ ...d, half: +(1.96 * Math.sqrt((0.75 * 0.25) / d.n) * 100).toFixed(1) }))
+
+export function NoiseChart() {
+  return (
+    <ChartCard
+      title="How many points is “just noise”?"
+      subtitle="Computed, not measured: ± half-width of a 95% confidence interval for a system scoring ~75%, from task sampling alone (normal approximation, one trial per task). Harness, infra and run-to-run noise come on top."
+    >
+      <ResponsiveContainer width="100%" height={260}>
+        <BarChart data={sizes} layout="vertical" margin={{ top: 4, right: 44, left: 20, bottom: 0 }}>
+          <CartesianGrid {...gridProps} horizontal={false} vertical />
+          <XAxis type="number" unit=" pt" {...axisProps} />
+          <YAxis type="category" dataKey="bench" width={190} {...axisProps} />
+          <Tooltip {...tooltipProps} formatter={(v) => `± ${v} points`} />
+          <Bar dataKey="half" name="± points (95% CI)" fill={SERIES[0]} radius={[0, 4, 4, 0]}>
+            <LabelList dataKey="half" position="right" fontSize={11} fill="#666" formatter={(v) => `±${v}`} />
+          </Bar>
+        </BarChart>
+      </ResponsiveContainer>
+    </ChartCard>
+  )
+}

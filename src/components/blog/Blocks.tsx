@@ -325,3 +325,70 @@ export function StatRow({ stats }: { stats: { value: ReactNode; label: ReactNode
     </div>
   )
 }
+
+/* -------------------------------------------------------------------------- */
+/*  BestPractices — production-readiness checklist                            */
+/* -------------------------------------------------------------------------- */
+
+export type Practice = {
+  /** Short imperative rule, e.g. "Lazy-load tool definitions" */
+  title: ReactNode
+  /** Why + how, 1–3 sentences. May contain <code>, <a>, <PostLink>. */
+  detail?: ReactNode
+  /** do = recommended, avoid = anti-pattern, must = non-negotiable for production */
+  level?: 'must' | 'do' | 'avoid'
+}
+
+export type PracticeGroup = { label: string; icon?: string; items: Practice[] }
+
+const PRACTICE_STYLE = {
+  must: { mark: '★', cls: 'bg-red text-white', tag: 'Must' },
+  do: { mark: '✓', cls: 'bg-green text-white', tag: 'Do' },
+  avoid: { mark: '✕', cls: 'bg-orange text-white', tag: 'Avoid' },
+} as const
+
+/**
+ * Production best-practices checklist, grouped. Put one near the end of every chapter.
+ * <BestPractices groups={[{ label: 'Design', icon: '📐', items: [{ level: 'must', title: '…', detail: '…' }] }]} />
+ */
+export function BestPractices({ groups, title = 'Production best practices' }: { groups: PracticeGroup[]; title?: string }) {
+  return (
+    <div className="not-prose my-12 rounded-3xl border-2 border-green/40 bg-green-soft/40 p-6 sm:p-7">
+      <div className="mb-1 flex items-center gap-2 font-display text-xl font-semibold text-ink">
+        <span>✅</span> {title}
+      </div>
+      <div className="mb-5 flex flex-wrap gap-3 text-xs text-ink-soft">
+        {(['must', 'do', 'avoid'] as const).map((k) => (
+          <span key={k} className="flex items-center gap-1.5">
+            <span className={`flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-bold ${PRACTICE_STYLE[k].cls}`}>{PRACTICE_STYLE[k].mark}</span>
+            {PRACTICE_STYLE[k].tag}
+          </span>
+        ))}
+      </div>
+      <div className="space-y-6">
+        {groups.map((g, gi) => (
+          <div key={gi}>
+            <div className="mb-2.5 flex items-center gap-2 text-[13px] font-bold uppercase tracking-wide text-ink-soft">
+              {g.icon && <span className="text-base">{g.icon}</span>}
+              {g.label}
+            </div>
+            <ul className="space-y-3">
+              {g.items.map((it, i) => {
+                const s = PRACTICE_STYLE[it.level ?? 'do']
+                return (
+                  <li key={i} className="flex gap-3 rounded-xl bg-card/70 px-3.5 py-3 text-[15.5px] leading-relaxed">
+                    <span className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold ${s.cls}`}>{s.mark}</span>
+                    <span>
+                      <span className="font-semibold text-ink">{it.title}</span>
+                      {it.detail && <span className="prose-inner prose-tight block text-ink-soft [&_code]:rounded [&_code]:bg-paper [&_code]:px-1 [&_code]:text-[0.88em]">{it.detail}</span>}
+                    </span>
+                  </li>
+                )
+              })}
+            </ul>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}

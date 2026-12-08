@@ -62,6 +62,17 @@ const CHECKLIST: { group: string; icon: string; items: string[] }[] = [
     ],
   },
   {
+    group: 'Context, tools & RAG',
+    icon: '🔎',
+    items: [
+      'Hot tools ≤ ~10–20 per turn; any long tail deferred behind tool search',
+      'Retrieval eval (recall@k) runs in CI next to the answer evals',
+      'Ingestion is incremental; deleted docs vanish from the index',
+      'Permission / tenant filters enforced in retriever code',
+      'User memory has a write policy, TTLs and a delete path',
+    ],
+  },
+  {
     group: 'Safety & security',
     icon: '🛡️',
     items: [
@@ -108,7 +119,8 @@ const CHECKLIST: { group: string; icon: string; items: string[] }[] = [
     items: [
       'Users can give feedback (👍/👎) and reach a human',
       'The agent says what it is and what it can’t do',
-      'Clear owner + on-call for the agent',
+      'Clear owner + on-call for the agent, with a written runbook',
+      'SLOs agreed; launch is a staged canary with a kill switch',
     ],
   },
 ]

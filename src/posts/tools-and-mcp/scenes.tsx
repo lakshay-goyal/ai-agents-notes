@@ -216,3 +216,143 @@ export function A2AScene() {
     </IsoScene>
   )
 }
+
+/* -------------------------------------------------------------------------- */
+/*  5. Eager vs lazy tool loading                                              */
+/* -------------------------------------------------------------------------- */
+const LAZY_SERVERS = [
+  { y: 1, icon: '🐙', label: 'GitHub', sub: '26 tools', color: 'ink' },
+  { y: 3.6, icon: '💬', label: 'Slack', sub: '11 tools', color: 'pink' },
+  { y: 6.2, icon: '📈', label: 'Grafana', sub: '28 tools', color: 'orange' },
+  { y: 8.8, icon: '🗄️', label: 'Orders DB', sub: '25 tools', color: 'blue' },
+] as const
+
+/* fill height of the "context window" tank per step (illustrative) */
+const FILL = [2.5, 0.3, 0.3, 0.55, 0.75]
+const FILL_TEXT = ['≈55K tokens of tool definitions', '≈3K: search tool + 3 hot tools', '≈3K + a 40-token search', '≈5K: +2 tools loaded on demand', '≈6.5K: + a 1.5K-token summary']
+
+export function EagerVsLazyFlow() {
+  return (
+    <FlowPlayer
+      title="Eager vs lazy tool loading"
+      steps={[
+        {
+          title: '😬 Eager: every tool, every turn',
+          body: (
+            <>
+              The naive host calls <code>tools/list</code> on every server and pastes all ~90 definitions into the prompt. That’s ≈55K tokens before
+              the user says hello, re-sent on every step of the loop, and the model now has to choose between 90 look-alike tools.
+            </>
+          ),
+          active: ['s0', 's1', 's2', 's3', 'eager', 'tank', 'llm'],
+        },
+        {
+          title: '🪶 Lazy: a catalogue, not the whole library',
+          body: (
+            <>
+              Mark the long tail <code>defer_loading: true</code>. The full definitions still travel with the request (or sit in your index), but only
+              the search tool and the 3–5 hottest tools enter the model’s context.
+            </>
+          ),
+          active: ['catalog', 'index', 'tank', 'llm', 'lazy'],
+        },
+        {
+          title: '🔎 The model searches when it needs something',
+          body: (
+            <>
+              “Refund order ORD-48213” → the model calls the tool-search tool with <code>"refund order"</code>. The search runs over names,
+              descriptions and argument docs and returns 2 <code>tool_reference</code>s.
+            </>
+          ),
+          active: ['llm', 'catalog', 'search'],
+        },
+        {
+          title: '📥 Only the matches are loaded',
+          body: (
+            <>
+              The API expands the references into full definitions, <em>appended</em> to the conversation (so the cached prefix survives). The model
+              calls <code>stripe_create_refund</code> like any other tool.
+            </>
+          ),
+          active: ['catalog', 'tank', 'expand', 'llm', 's3'],
+        },
+        {
+          title: '📦 Results stay slim, too',
+          body: (
+            <>
+              The orders tool returns 3 matching rows + a cursor, not 4,000 rows. Anything huge is spilled to storage and the model gets a summary and a
+              handle. Lazy loading is about <strong>results</strong> as much as definitions.
+            </>
+          ),
+          active: ['s3', 'tank', 'blob', 'result', 'llm'],
+        },
+      ]}
+    >
+      {({ step, isActive, isDim }) => {
+        const fill = FILL[step]
+        const eager = step === 0
+        return (
+          <IsoScene unit={34} maxHeight={430} label="Four MCP servers, a tool catalogue, a context-window tank whose fill level shows how many tokens are in the prompt, and the LLM">
+            <IsoPlatform x={-0.8} y={-0.4} w={14.6} d={12.6} />
+            {LAZY_SERVERS.map((s, i) => (
+              <IsoBlock key={s.label} x={-0.2} y={s.y} z={0.25} h={0.7} color={s.color} icon={s.icon} label={s.label} sublabel={s.sub} active={isActive(`s${i}`)} dim={isDim(`s${i}`)} />
+            ))}
+            {/* catalogue / search index */}
+            <IsoBlock x={6.4} y={8.8} z={0.25} w={1.6} d={1.2} h={0.5} color="aqua" icon="🗂️" label="Tool catalogue" sublabel="names + search index" active={isActive('catalog')} dim={isDim('catalog')} />
+            {/* context window tank */}
+            <IsoBlock x={7.2} y={1.2} z={0.25} w={2} d={2} h={2.8} color="white" glass labelPos="none" active={isActive('tank')} />
+            <IsoBlock x={7.35} y={1.35} z={0.26} w={1.7} d={1.7} h={fill} color={eager ? 'red' : 'green'} labelPos="none" />
+            <IsoLabel x={8.2} y={2.2} z={3.3} text="Context window" sub={FILL_TEXT[step]} variant="dark" />
+            {/* blob store for spilled results */}
+            <IsoBlock x={2.8} y={11} z={0.25} w={1.1} d={1.1} h={0.6} color="slate" icon="🪣" label="Spill store" sublabel="big results + handles" active={isActive('blob')} dim={isDim('blob')} />
+            {/* LLM */}
+            <IsoOrb x={12.6} y={1.2} z={0.9} r={0.6} icon="🧠" label="LLM" active={isActive('llm')} dim={isDim('llm')} />
+
+            {/* eager: every server pours into the tank */}
+            {LAZY_SERVERS.map((s, i) => (
+              <IsoConnector key={`e${i}`} from={[0.8, s.y + 0.5, 0.6]} to={[7.2, 2.2, 1.0]} color="red" packets={2} active={isActive('eager')} dim={!isActive('eager')} />
+            ))}
+            {/* lazy: servers are indexed into the catalogue (names only) */}
+            {LAZY_SERVERS.map((s, i) => (
+              <IsoConnector key={`l${i}`} from={[0.8, s.y + 0.5, 0.5]} to={[6.4, 9.4, 0.5]} color="aqua" dashed arrow={false} active={isActive('lazy') || isActive('index')} dim={!(isActive('lazy') || isActive('index'))} />
+            ))}
+            {/* search + expansion */}
+            <IsoConnector from={[12.4, 1.8, 0.8]} to={[8.0, 9.0, 0.7]} color="violet" packets={2} active={isActive('search')} dim={!isActive('search')} label={isActive('search') ? 'search "refund order"' : undefined} />
+            <IsoConnector from={[7.2, 8.8, 0.7]} to={[8.0, 3.2, 0.7]} color="green" packets={2} active={isActive('expand')} dim={!isActive('expand')} label={isActive('expand') ? '2 tool_references' : undefined} />
+            {/* tank <-> LLM */}
+            <IsoConnector from={[9.2, 2.2, 1.0]} to={[12.0, 1.6, 1.0]} color="violet" packets={2} active={isActive('llm')} dim={!isActive('llm')} />
+            {/* result: summary to tank, payload to blob */}
+            <IsoConnector from={[0.8, 9.1, 0.6]} to={[7.4, 3.2, 0.8]} color="green" packets={1} active={isActive('result')} dim={!isActive('result')} label={isActive('result') ? 'summary + cursor' : undefined} />
+            <IsoConnector from={[0.4, 9.8, 0.5]} to={[2.9, 11.2, 0.5]} color="slate" packets={2} active={isActive('result')} dim={!isActive('result')} />
+          </IsoScene>
+        )
+      }}
+    </FlowPlayer>
+  )
+}
+
+/* -------------------------------------------------------------------------- */
+/*  6. MCP gateway                                                             */
+/* -------------------------------------------------------------------------- */
+export function McpGatewayScene() {
+  return (
+    <IsoScene unit={36} maxHeight={400} label="Several agents connect to one MCP gateway, which authenticates, filters tools, rate-limits and audits before forwarding to MCP servers">
+      <IsoPlatform x={-0.4} y={-0.4} w={13} d={8.2} />
+      <IsoAgent x={0.4} y={0.4} z={0.25} color="violet" label="Support agent" />
+      <IsoAgent x={0.4} y={3.4} z={0.25} color="orange" label="Coding agent" />
+      <IsoPerson x={0.6} y={6.3} z={0.25} label="IDE user" />
+      <IsoBlock x={5} y={2.4} z={0.25} w={1.8} d={2.2} h={1.3} color="aqua" glass icon="🛡️" label="MCP gateway" sublabel="auth · allowlist · filter · rate-limit · audit" />
+      <IsoDatabase x={4.4} y={7.6} z={0.25} s={0.75} color="slate" label="Audit log" />
+      <IsoBlock x={10.6} y={-0.2} z={0.25} h={0.7} color="ink" icon="🐙" label="GitHub" />
+      <IsoBlock x={10.6} y={2.4} z={0.25} h={0.7} color="blue" icon="🐘" label="Postgres" />
+      <IsoBlock x={10.6} y={5} z={0.25} h={0.7} color="pink" icon="💬" label="Slack" />
+      <IsoConnector from={[1.3, 0.9, 0.6]} to={[5, 3.0, 0.8]} color="violet" packets={1} />
+      <IsoConnector from={[1.3, 3.9, 0.6]} to={[5, 3.6, 0.8]} color="orange" packets={1} />
+      <IsoConnector from={[1.2, 6.6, 0.6]} to={[5, 4.2, 0.8]} color="orange" packets={1} />
+      <IsoConnector from={[6.8, 3.0, 0.8]} to={[10.6, 0.3, 0.6]} color="aqua" packets={1} />
+      <IsoConnector from={[6.8, 3.5, 0.8]} to={[10.6, 2.9, 0.6]} color="aqua" packets={1} />
+      <IsoConnector from={[6.8, 4.0, 0.8]} to={[10.6, 5.5, 0.6]} color="aqua" packets={1} />
+      <IsoConnector from={[5.2, 4.6, 0.5]} to={[4.8, 7.7, 0.5]} color="slate" dashed arrow={false} />
+    </IsoScene>
+  )
+}

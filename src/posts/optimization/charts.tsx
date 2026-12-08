@@ -5,6 +5,7 @@ import {
   Legend,
   Line,
   LineChart,
+  ReferenceLine,
   ResponsiveContainer,
   Scatter,
   ScatterChart,
@@ -175,6 +176,71 @@ export function ParetoChart() {
             isAnimationActive={false}
           />
         </ScatterChart>
+      </ResponsiveContainer>
+    </ChartCard>
+  )
+}
+
+/* -------------------------------------------------------------------------- */
+/*  4. Tool-definition tokens: eager vs. deferred (illustrative)               */
+/* -------------------------------------------------------------------------- */
+
+// Anthropic's tool search docs: GitHub + Slack + Sentry + Grafana + Splunk ≈ 55k tokens of definitions.
+// So ~11k tokens per MCP server. Deferred: search tool + 3 hot tools + ~3 discovered tools ≈ 4–6k.
+const toolTokenData = [1, 2, 3, 4, 5, 6, 8].map((n) => ({
+  servers: `${n}`,
+  eager: n * 11000,
+  deferred: 3500 + Math.min(n, 4) * 500,
+}))
+
+export function ToolTokensChart() {
+  return (
+    <ChartCard
+      title="Tool-definition tokens on every call, by number of MCP servers"
+      subtitle="Illustrative: ~11k tokens of schemas per MCP server (Anthropic’s 5-server example ≈ 55k); deferred = search tool + 3 hot tools + a few discovered ones"
+      caption="Eager loading grows linearly with every server you connect, and you pay it on every step of every run. With tool search the fixed cost stays roughly flat."
+    >
+      <ResponsiveContainer width="100%" height={270}>
+        <BarChart data={toolTokenData} barCategoryGap={14}>
+          <CartesianGrid {...gridProps} />
+          <XAxis dataKey="servers" {...axisProps} label={{ value: 'MCP servers connected', position: 'insideBottom', offset: -2, fontSize: 12, fill: '#8a8174' }} height={40} />
+          <YAxis {...axisProps} tickFormatter={(v: number) => `${v / 1000}k`} />
+          <Tooltip {...tooltipProps} formatter={(v) => `${Number(v).toLocaleString()} tokens`} />
+          <Legend {...legendProps} />
+          <Bar dataKey="eager" name="All tools loaded up front" fill={SERIES[0]} radius={[4, 4, 0, 0]} isAnimationActive={false} />
+          <Bar dataKey="deferred" name="Tool search + defer_loading" fill={SERIES[1]} radius={[4, 4, 0, 0]} isAnimationActive={false} />
+        </BarChart>
+      </ResponsiveContainer>
+    </ChartCard>
+  )
+}
+
+/* -------------------------------------------------------------------------- */
+/*  5. Cache-hit-rate monitoring: a regression and its fix (illustrative)      */
+/* -------------------------------------------------------------------------- */
+
+const hitData = [
+  ['08:00', 87], ['09:00', 88], ['10:00', 86], ['11:00', 89], ['12:00', 88], ['13:00', 87],
+  ['14:00', 31], ['15:00', 6], ['16:00', 5], ['17:00', 52], ['18:00', 86], ['19:00', 88],
+].map(([t, v]) => ({ t, hit: v as number }))
+
+export function CacheHitChart() {
+  return (
+    <ChartCard
+      title="Cache hit rate across one day of traffic"
+      subtitle="Illustrative: a 14:00 deploy put the request ID into the system prompt; the alert fired, the fix shipped at 17:00"
+      caption="Hit rate = cache_read ÷ (cache_read + cache_write + uncached input). It’s a single number that silently swings your bill 5–10×, so chart it and alert on it like an error rate."
+    >
+      <ResponsiveContainer width="100%" height={250}>
+        <LineChart data={hitData}>
+          <CartesianGrid {...gridProps} />
+          <XAxis dataKey="t" {...axisProps} />
+          <YAxis {...axisProps} domain={[0, 100]} tickFormatter={(v: number) => `${v}%`} />
+          <Tooltip {...tooltipProps} formatter={(v) => `${v}%`} />
+          <ReferenceLine y={70} stroke={SERIES[7]} strokeDasharray="5 5" label={{ value: 'alert < 70%', position: 'insideTopRight', fontSize: 11, fill: SERIES[7] }} />
+          <ReferenceLine x="14:00" stroke="#8a8174" strokeDasharray="3 3" label={{ value: 'deploy', position: 'insideTopLeft', fontSize: 11, fill: '#8a8174' }} />
+          <Line dataKey="hit" name="Cache hit rate" stroke={SERIES[0]} strokeWidth={2} dot={{ r: 3 }} isAnimationActive={false} />
+        </LineChart>
       </ResponsiveContainer>
     </ChartCard>
   )

@@ -1,4 +1,5 @@
 import {
+  BestPractices,
   Callout,
   CardGrid,
   CodeBlock,
@@ -8,6 +9,7 @@ import {
   InfoCard,
   KeyTakeaways,
   Lead,
+  Pipeline,
   PostLink,
   Quiz,
   Reveal,
@@ -19,8 +21,8 @@ import {
   Term,
 } from '@/kit'
 import { BenchGrid } from './BenchCard'
-import { CostScoreChart, HarnessChart, MetrChart, SaturationChart } from './charts'
-import { COMPARE_BASH, INSPECT_PY, TASK_SPEC } from './code'
+import { CostScoreChart, HarnessChart, MetrChart, NoiseChart, SaturationChart } from './charts'
+import { COMPARE_BASH, INSPECT_PY, REPORT_YAML, TASK_SPEC } from './code'
 import { CODING, KNOWLEDGE, TOOLS, WEB } from './data'
 import { ContaminationScene, HarnessScene, ObstacleCourseFlow } from './scenes'
 
@@ -116,6 +118,32 @@ export default function Post() {
       </CardGrid>
 
       {/* ------------------------------------------------------------------ */}
+      <Section id="which-benchmark" emoji="🧭">
+        Which benchmark predicts <em>my</em> agent?
+      </Section>
+      <p>
+        Every benchmark is a proxy. Before trusting one, ask how far its tasks, tools and grading are from yours. This table maps common agent
+        types to their closest public station — and to the gap you’ll have to measure yourself:
+      </p>
+      <CompareTable
+        columns={['If you’re building…', 'Closest public signal', 'What it misses (measure it yourself)']}
+        rows={[
+          ['Customer-support / ops agent', 'τ²-bench (pass^k), BFCL for raw tool calls', 'Your policies, your APIs’ quirks, multi-session context, escalation to humans, tone'],
+          ['Coding agent in your repo', 'SWE-bench Pro, Terminal-Bench 2.x', 'Your languages, monorepo size, CI time, code-review standards, private libraries'],
+          ['Agent wired to many MCP servers', 'MCPMark, MCP-Universe, MCP-Bench', 'Your tool catalogue size, lazy-loading / tool-search behaviour, auth failures, look-alike tools'],
+          ['Research / RAG assistant', 'BrowseComp, GAIA, HLE (with tools)', 'Your corpus, citation accuracy, freshness, “I don’t know” behaviour — see retrieval evals'],
+          ['Browser / desktop automation', 'OSWorld-Verified, WebArena', 'Your internal web apps, logins, flaky UIs, irreversible actions'],
+          ['Long autonomous jobs', 'METR time horizon, MLE-bench', 'Your cost ceiling, checkpointing, recovery after crashes, human review points'],
+        ]}
+        caption="Use the middle column to build a shortlist. Use the right column to write your own eval tasks."
+      />
+      <Callout type="warn" title="Benchmarks rarely test what breaks in production">
+        Public benchmarks almost never include rate limits, expired auth tokens, a 40-tool context, prompt-injection in tool results, users who
+        change their mind, or a cost cap. Those are exactly the failures that page you at 3 a.m. — so they belong in your{' '}
+        <PostLink to="evaluation">own eval suite</PostLink>.
+      </Callout>
+
+      {/* ------------------------------------------------------------------ */}
       <Section id="scoreboard" emoji="📈">
         The scoreboard: everything saturates
       </Section>
@@ -175,7 +203,7 @@ export default function Post() {
       <Section id="reading-the-numbers" emoji="🧐">
         How to read benchmark numbers without getting fooled
       </Section>
-      <p>Five traps catch almost everyone. Learn to spot them and you’ll read launch posts like a pro.</p>
+      <p>Six traps catch almost everyone. Learn to spot them and you’ll read launch posts like a pro.</p>
 
       <h3>Trap 1 — Contamination</h3>
       <p>
@@ -195,11 +223,12 @@ export default function Post() {
 
       <h3>Trap 2 — Saturation and noise</h3>
       <p>
-        A benchmark with 89 tasks (Terminal-Bench 2.0) has a big margin of error. A December 2026 audit of coding leaderboards estimated that task
-        sampling alone puts a floor of about <strong>±3.4 points</strong> on Terminal-Bench scores, so you need a gap of roughly{' '}
-        <strong>9–10 points</strong> to reliably detect a real difference. On SWE-bench Verified the threshold is 5–6 points — bigger than the gaps
-        between neighbours in the top 20.
+        A benchmark is a <em>sample</em> of tasks, so every score has a margin of error — and small benchmarks have big ones. With 89 tasks
+        (Terminal-Bench 2.0), sampling alone gives a 95% interval of roughly <strong>±9 points</strong> around a 75% score; with 500 tasks
+        (SWE-bench Verified) it’s still about <strong>±4</strong>. Comparing two systems on the <em>same</em> tasks (paired) tightens this, and
+        running several trials per task helps, but gaps of 1–3 points between neighbours in a top-10 are usually inside the noise:
       </p>
+      <NoiseChart />
 
       <h3>Trap 3 — Harness effects (same model, different scores)</h3>
       <p>
@@ -241,6 +270,22 @@ export default function Post() {
         out around 61% for the public set. Neither is “wrong” — they measure different setups — but they are not comparable.
       </p>
 
+      <h3>Trap 6 — Infrastructure noise (a bigger VM is not a smarter model)</h3>
+      <p>
+        Agentic benchmarks run real containers, and the container matters. Anthropic’s engineers{' '}
+        <a href="https://www.anthropic.com/engineering/infrastructure-noise" target="_blank" rel="noreferrer">measured</a> (Feb 2026) that on
+        Terminal-Bench 2.0, resource configuration alone moved scores by <strong>6 points</strong> between the least- and most-resourced setups.
+        With strictly enforced per-task limits, <strong>5.8%</strong> of tasks died from infrastructure errors (OOM kills, pod failures) that had
+        nothing to do with the model; allowing 3× headroom cut that to 2.1% without inflating scores, while going fully uncapped started to
+        help the agent solve more tasks.
+      </p>
+      <Callout type="pro" title="Infra is an experimental variable">
+        Their advice, which applies equally to your internal benchmark: set a guaranteed resource floor <em>and</em> a separate hard kill
+        ceiling per task, report the exact configuration, track the <strong>infra-error rate</strong> separately from agent failures, and spread
+        runs over different times and days. Treat leads under ~3 points with scepticism until configs are documented and matched — “a few-point
+        lead might signal a real capability gap — or it might just be a bigger VM.”
+      </Callout>
+
       <Quiz
         question="A launch post says “our agent scores 82% on Terminal-Bench 2.0, beating Model Z’s 74%”. What should you check first?"
         options={[
@@ -260,6 +305,7 @@ export default function Post() {
         <Step title="Who ran it, with which harness?">Vendor-reported or independent? Same scaffold for all rows? Which reasoning effort / budget?</Step>
         <Step title="How many trials, and what metric?">pass@1 averaged over several runs? Best-of-k? pass^k? Any error bars?</Step>
         <Step title="What did it cost?">Dollars and time per task. A score without a cost is half a fact.</Step>
+        <Step title="Any error bars? Which infra and dates?">A score without a confidence interval, resource config and run date can’t be compared to another score.</Step>
         <Step title="Is it saturated or contaminated?">Top scores crowded near 100%? Public tasks from public repos? Discount accordingly.</Step>
         <Step title="Does it match MY task?">A web-shopping benchmark says little about a SQL agent. Find the closest station — then run your own evals.</Step>
       </Steps>
@@ -273,6 +319,59 @@ export default function Post() {
           suspect is the task, not the model — exactly the advice from the evals chapter.
         </p>
       </Reveal>
+
+      {/* ------------------------------------------------------------------ */}
+      <Section id="selection-funnel" emoji="🔻">
+        From leaderboard to production: a model-selection funnel
+      </Section>
+      <p>
+        So how <em>should</em> you use benchmarks? As the wide top of a funnel. Each stage is more expensive and more trustworthy than the one
+        before, and each one throws candidates out:
+      </p>
+      <Pipeline
+        stages={[
+          {
+            icon: '🏆',
+            title: 'Boards',
+            desc: 'Shortlist 3–5 candidates',
+            color: 'violet',
+            detail: 'Look only at the stations that match your agent (see the table above), prefer independent, same-harness boards (Vals.ai, HAL, Scale SEAL, Epoch) over launch posts, and note cost per task. Output: a shortlist, not a winner.',
+          },
+          {
+            icon: '🏠',
+            title: 'Own bench',
+            desc: 'Your tasks, your harness',
+            color: 'blue',
+            detail: 'Run every shortlisted model/effort setting through your private benchmark with several trials each: pass@1 with error bars, pass^k, $/task, p95 latency. This is the stage that decides.',
+          },
+          {
+            icon: '🛡️',
+            title: 'Safety',
+            desc: 'Regression + red team',
+            color: 'green',
+            detail: 'The winner must also pass your regression and red-team suites. New models change refusal behaviour, tool-call formats and verbosity — all of which can break downstream parsing.',
+          },
+          {
+            icon: '🐤',
+            title: 'Canary',
+            desc: 'Shadow or 1–5% of traffic',
+            color: 'orange',
+            detail: 'Shadow on read-only tools or canary 1–5% of traffic; compare online judge scores, escalations, cost and latency against the current model.',
+          },
+          {
+            icon: '🔭',
+            title: 'Monitor',
+            desc: 'Keep measuring',
+            color: 'pink',
+            detail: 'Track the same metrics in production dashboards by model version. Providers update models and infra; re-run your internal benchmark on a schedule, not only on launches.',
+          },
+        ]}
+        caption="Click a stage. Benchmarks get you to stage 2 faster; they never replace stages 2–5."
+      />
+      <Callout type="tip" title="Re-run on a schedule, not just on launches">
+        Keep a nightly or weekly job that runs your internal benchmark against the models you use <em>and</em> the next-best alternatives. When a
+        new model ships, you already have the harness, the baseline and the cost numbers — you get a real answer the same afternoon.
+      </Callout>
 
       {/* ------------------------------------------------------------------ */}
       <Section id="your-own-benchmark" emoji="🏠">
@@ -346,14 +445,73 @@ claude-haiku-5-5      0.81     0.58     0.012    12      ~45 min
         caption="Illustrative numbers. Same harness, same tasks, five trials each — this is the table that decides what ships."
       />
 
+      <h3>Running a public benchmark yourself — and reporting it honestly</h3>
+      <p>
+        Sometimes you <em>do</em> want a public number: to sanity-check a vendor claim, to test your harness against others, or to publish. Then
+        the run configuration is part of the result. Write it down in a machine-readable report next to the score:
+      </p>
+      <CodeBlock code={REPORT_YAML} lang="yaml" title="bench/reports/2026-12-08-terminal-bench.yaml" caption="Illustrative numbers. Every field here has been shown to move scores by several points." />
+      <Callout type="danger" title="Keep your private benchmark private">
+        Don’t paste internal tasks into public chat tools, shared notebooks or vendor “prompt improvement” features, and don’t let them leak into
+        fine-tuning data or few-shot prompts. Once a task is on the internet or in a training set, it measures memory, not skill. Put a{' '}
+        <Term tip="A unique random string placed in a dataset so that, if it ever shows up in a model's output or a crawl, you know the data leaked into training.">canary string</Term>{' '}
+        in the files so leaks are detectable.
+      </Callout>
+
+      {/* ------------------------------------------------------------------ */}
+      <Section id="production-checklist" emoji="✅">
+        Production best practices
+      </Section>
+      <BestPractices
+        groups={[
+          {
+            label: 'Reading public numbers',
+            icon: '🧐',
+            items: [
+              { level: 'must', title: 'Never pick a model from one leaderboard row', detail: <>Use public boards only to shortlist; decide with your internal benchmark on your harness.</> },
+              { level: 'must', title: 'Match version, split, harness, effort and trials before comparing', detail: <>Verified ≠ Pro, 2.0 ≠ 2.1, vendor harness ≠ yours. Harness alone can swing scores by 10–20 points.</> },
+              { level: 'do', title: 'Prefer independent, same-harness boards that report cost', detail: <>Vals.ai, HAL, Scale SEAL, Epoch AI. Self-reported rows answer a different question.</> },
+              { level: 'do', title: 'Read the station that matches your agent', detail: <>Support agents → τ²-bench pass^k; MCP-heavy agents → MCPMark / MCP-Universe; coding → SWE-bench Pro / Terminal-Bench.</> },
+              { level: 'avoid', title: 'Trusting gaps smaller than the noise', detail: <>On ≤500-task benchmarks, sub-3-point leads are usually noise, infra or harness differences.</> },
+              { level: 'avoid', title: 'Treating a saturated or contaminated benchmark as signal', detail: <>Crowded near the ceiling or built from public repos? Discount it heavily and look for a harder successor.</> },
+            ],
+          },
+          {
+            label: 'Your internal benchmark',
+            icon: '🏠',
+            items: [
+              { level: 'must', title: 'Build a private benchmark from production tasks', detail: <>50–200 PII-scrubbed tasks with reproducible environments and deterministic state checks. See <PostLink to="evaluation" />.</> },
+              { level: 'must', title: 'Run several trials and report error bars, pass^k, $/task and p95', detail: <>A single pass@1 number hides reliability, cost and latency — the things that decide what ships.</> },
+              { level: 'must', title: 'Keep it secret and leak-detectable', detail: <>No public pastes, no training or few-shot use, canary strings in the files.</> },
+              { level: 'do', title: 'Include production failure modes benchmarks skip', detail: <>Rate limits, expired auth, tool errors, prompt injection in tool results, large tool catalogues with lazy loading, users who change their minds.</> },
+              { level: 'do', title: 'Tag tasks with category and human time', detail: <>Lets you slice results and compute your own mini time horizon (METR-style).</> },
+              { level: 'do', title: 'Refresh monthly; graduate saturated tasks', detail: <>New failures from production in, 100%-tasks out to the regression suite.</> },
+            ],
+          },
+          {
+            label: 'Running benchmarks',
+            icon: '⚙️',
+            items: [
+              { level: 'must', title: 'Treat infra config as an experimental variable', detail: <>Fixed CPU/RAM floor + kill ceiling, the same for every candidate; report infra-error rate separately from agent failures.</> },
+              { level: 'do', title: 'Reuse open harnesses', detail: <>Harbor, Inspect AI + inspect_evals, tau2-bench — instead of writing a runner from scratch.</> },
+              { level: 'do', title: 'Write a machine-readable run report', detail: <>Version, split, harness commit, model id + effort, trials, limits, cost, dates, excluded tasks.</> },
+              { level: 'do', title: 'Spread runs over days and re-run on a schedule', detail: <>Provider load and silent model updates move numbers; a weekly job keeps your baseline fresh.</> },
+              { level: 'avoid', title: 'Optimising your agent against a public benchmark', detail: <>Tuning prompts on the test set is contamination you did yourself — use a dev split and keep a held-out set.</> },
+            ],
+          },
+        ]}
+      />
+
       <KeyTakeaways
         items={[
           'A benchmark is a public, standardized eval. Great for shortlisting models; weak for deciding what YOU should ship.',
           'Know the families: coding (SWE-bench, Terminal-Bench), tools/conversation (τ²-bench, BFCL), web/computer (WebArena, OSWorld), research (GAIA, BrowseComp, HLE), long-horizon (METR, MLE-bench).',
           'Benchmarks saturate fast: SWE-bench Verified went from 33% to 97% in two years; OSWorld’s best agents now beat the human baseline.',
-          'Five traps: contamination, saturation/noise, harness effects (~10–30 point swings), ignoring cost, and self-reported vs independent runs.',
+          'Six traps: contamination, saturation & sampling noise (±9 points on an 89-task benchmark), harness effects (~10–20 point swings), ignoring cost, self-reported vs independent runs, and infrastructure noise (6 points from VM sizing alone).',
+          'Map your agent to its closest station (τ²-bench, SWE-bench Pro, MCPMark, OSWorld…) to shortlist — then measure the gap with your own tasks.',
           'METR’s time horizon (~40 h at 50% success in Nov 2026, doubling every few months) is the best single trend line — but 50% ≠ reliable.',
-          'Build your own private benchmark from production tasks, in your harness, with trials, cost and pass^k. That number decides what ships.',
+          'Use a funnel: public boards → internal benchmark → regression & safety → shadow/canary → monitoring. Benchmarks only speed up the first stage.',
+          'Build your own private benchmark from production tasks, in your harness, with trials, error bars, cost and pass^k — keep it secret, version the run config, and re-run it on a schedule.',
         ]}
       />
 
@@ -370,7 +528,14 @@ claude-haiku-5-5      0.81     0.58     0.012    12      ~45 min
         </li>
         <li>
           <a href="https://www.tbench.ai/" target="_blank" rel="noreferrer">Terminal-Bench</a> ·{' '}
-          <a href="https://arxiv.org/abs/2612.00693" target="_blank" rel="noreferrer">Audit of harness effects on Terminal-Bench & SWE-bench</a> (Dec 2026)
+          <a href="https://www.anthropic.com/engineering/infrastructure-noise" target="_blank" rel="noreferrer">Anthropic — Quantifying infrastructure noise in agentic coding evals</a> (Feb 2026) ·{' '}
+          <a href="https://icml.cc/virtual/2026/82793" target="_blank" rel="noreferrer">Benchmarks as Software: A Case Study on Terminal-Bench</a> (ICML 2026)
+        </li>
+        <li>
+          <a href="https://arxiv.org/abs/2509.24002" target="_blank" rel="noreferrer">MCPMark</a> ·{' '}
+          <a href="https://arxiv.org/abs/2508.14704" target="_blank" rel="noreferrer">MCP-Universe</a> ·{' '}
+          <a href="https://arxiv.org/abs/2508.20453" target="_blank" rel="noreferrer">MCP-Bench</a> ·{' '}
+          <a href="https://arxiv.org/abs/2411.00640" target="_blank" rel="noreferrer">Adding Error Bars to Evals</a> (Anthropic, 2024)
         </li>
         <li>
           <a href="https://arxiv.org/abs/2406.12045" target="_blank" rel="noreferrer">τ-bench</a> ·{' '}

@@ -1,5 +1,6 @@
 import {
   Badge,
+  BestPractices,
   Callout,
   CardGrid,
   ChatTrace,
@@ -10,10 +11,13 @@ import {
   InfoCard,
   KeyTakeaways,
   Lead,
+  Pipeline,
   PostLink,
   Quiz,
   Reveal,
   Section,
+  Step,
+  Steps,
   Term,
 } from '@/kit'
 import {
@@ -38,8 +42,23 @@ import {
 import { CrewScene, PydanticScene } from './Scenes'
 import { ADKScene, ClaudeScene, LangGraphScene, MastraScene, OpenAIScene, RawLoopScene } from './Scenes2'
 import { LocChart, ROWS, loc } from './Scorecard'
+import { HardenedAgentScene } from './Scenes3'
+import {
+  PIN_CI,
+  PROD_ADK,
+  PROD_CLAUDE,
+  PROD_LANGGRAPH,
+  PROD_MAF,
+  PROD_OPENAI,
+  PROD_PYDANTIC,
+  TEST_REPLAY,
+  TEST_SCRIPTED,
+  TEST_TOOLS,
+} from './prod'
 
 const L = (i: number) => loc(ROWS[i].code)
+const Y = <Badge color="green">✓</Badge>
+const P = <Badge color="yellow">~</Badge>
 
 export default function Post() {
   return (
@@ -594,6 +613,210 @@ export default function Post() {
         </p>
       </Reveal>
 
+      {/* ───────────────────────────────────────────────────────────── */}
+      <Section id="production-hardening" emoji="🏭">
+        From demo to production: hardening each version
+      </Section>
+      <p>
+        Every sample above is a <em>demo</em>: memory in RAM, tracing to wherever the default points, no limits, no tests. That’s fine for
+        learning and dangerous for users. The good news: the production version of the same agent is mostly <strong>configuration</strong>, and
+        the shape is the same in every framework. Step through what surrounds the agent once it’s real:
+      </p>
+      <HardenedAgentScene />
+
+      <p>
+        Here is where each framework keeps those production pieces (streaming APIs are in the code tabs below). Read your framework’s row as a
+        to-do list — the defaults (left side of the arrow) are what you get from the quickstart:
+      </p>
+      <Figure wide bare>
+        <CompareTable
+          columns={['Framework', 'State: dev → prod', 'Crash-proof long runs', 'Tracing']}
+          rows={[
+            ['LangGraph', <><code>InMemorySaver</code> → <code>PostgresSaver</code> / MongoDB / Cosmos</>, <>{Y} checkpoints + <code>durability="sync"</code></>, 'LangSmith; OTel export'],
+            ['OpenAI Agents', <><code>SQLiteSession</code> → <code>SQLAlchemySession</code> / <code>RedisSession</code> (+ <code>EncryptedSession</code>)</>, <>{P} Temporal plugin</>, 'OpenAI dashboard + trace processors'],
+            ['Claude Agent', <>local session files → <code>resume</code> / session store</>, <>{P} resume / fork from a message</>, 'hooks, usage in ResultMessage; Claude Code OTel'],
+            ['CrewAI', <>none → Flow <code>@persist</code></>, <>{P} Flow state persistence</>, 'built-in tracing + integrations'],
+            ['Pydantic AI', <>pass <code>message_history</code> → your DB</>, <>{Y} <code>TemporalDurability</code>, DBOS, Prefect, Restate…</>, 'Logfire (OTel)'],
+            ['Google ADK', <><code>InMemorySessionService</code> → <code>DatabaseSessionService</code> / Vertex</>, <>{P} sessions + Agent Runtime</>, 'OTel, Cloud Trace'],
+            ['MS Agent Framework', <><code>InMemoryCheckpointStorage</code> → <code>CosmosCheckpointStorage</code></>, <>{Y} checkpoint per superstep</>, 'OTel built in'],
+            ['Mastra (TS)', <>no storage → LibSQL / Postgres storage</>, <>{Y} workflow suspend / resume</>, 'OTel exporters, Studio'],
+          ]}
+          caption="✓ built in · ~ partial / via integration. Snapshot Dec 2026 — check your pinned version’s docs."
+        />
+      </Figure>
+
+      <CodeTabs
+        tabs={[
+          { label: 'LangGraph', lang: 'python', title: 'langgraph_prod.py', code: PROD_LANGGRAPH },
+          { label: 'OpenAI Agents', lang: 'python', title: 'openai_prod.py', code: PROD_OPENAI },
+          { label: 'Claude Agent', lang: 'python', title: 'claude_prod.py', code: PROD_CLAUDE },
+          { label: 'Pydantic AI', lang: 'python', title: 'pydantic_prod.py', code: PROD_PYDANTIC },
+          { label: 'Google ADK', lang: 'python', title: 'adk_prod.py', code: PROD_ADK },
+          { label: 'MS Agent Framework', lang: 'python', title: 'maf_prod.py', code: PROD_MAF },
+        ]}
+        caption="The production delta per framework: persistent state, limits, approval gates, streaming and tracing. Same agent, same tools."
+      />
+
+      <Callout type="warn" title="Production gotchas that bite in every framework">
+        <ul>
+          <li>
+            <strong>Resume = replay.</strong> LangGraph re-runs the interrupted node from its first line; durable engines replay completed steps
+            from history. Any tool that sends, charges or writes needs an <Term tip="A unique key sent with a side-effecting request so that retrying it has no extra effect (the server recognises the key and returns the original result).">idempotency key</Term>.
+          </li>
+          <li>
+            <strong>Thread IDs are security boundaries.</strong> If <code>thread_id</code> comes straight from the client, one user can load
+            another’s conversation. Derive it server-side from the authenticated user.
+          </li>
+          <li>
+            <strong>Checkpoints are trusted data.</strong> Several checkpoint stores pickle Python objects; never load checkpoints from an
+            untrusted source, and encrypt them at rest (LangGraph’s <code>EncryptedSerializer</code>, OpenAI’s <code>EncryptedSession</code>).
+          </li>
+          <li>
+            <strong>Schema migrations on upgrade.</strong> Checkpoint/session table formats can change between framework versions. Drain or
+            migrate in-flight runs before rolling out a major upgrade.
+          </li>
+          <li>
+            <strong>Budget limits are estimates.</strong> Client-side cost caps (e.g. <code>max_budget_usd</code>) are computed from token counts;
+            keep provider-side spend limits too.
+          </li>
+        </ul>
+      </Callout>
+
+      <h3>Lazy tool loading, per framework</h3>
+      <p>
+        Our toy agent has two tools, so it loads them eagerly — correct below ~10 tools. Production agents that mount several MCP servers
+        should defer the long tail: the Claude Agent SDK does it by default (tune with <code>ENABLE_TOOL_SEARCH</code>), the OpenAI Agents SDK
+        uses <code>ToolSearchTool()</code> with <code>defer_loading=True</code> tools or namespaces, LangChain has{' '}
+        <code>ProviderToolSearchMiddleware</code> and <code>LLMToolSelectorMiddleware</code>, and everywhere else you can scope tools per agent or
+        sub-agent. The full comparison, with code, is in <PostLink to="frameworks-landscape">the landscape chapter’s “Tools at scale” section</PostLink>.
+      </p>
+
+      {/* ───────────────────────────────────────────────────────────── */}
+      <Section id="testing" emoji="🧪">
+        Testing agents without burning tokens
+      </Section>
+      <p>
+        “We test it by chatting with it” doesn’t survive the first framework upgrade. A healthy agent codebase has the same pyramid as any other
+        software — most tests are fast and free, a few are slow and cost tokens:
+      </p>
+      <Pipeline
+        stages={[
+          { icon: '🧱', title: 'Tool unit tests', desc: 'plain pytest, ms', color: 'green', detail: 'Your tools are plain functions: test inputs, edge cases and refusals (e.g. the calculator must reject code). Zero tokens, runs on every commit.' },
+          { icon: '🎭', title: 'Scripted-model tests', desc: 'fake LLM, ms', color: 'aqua', detail: 'Swap the model for a script (Pydantic AI FunctionModel/TestModel, a fake chat model, or a tiny fake client behind your AgentPort). Assert the trajectory: which tools, in which order, with which args.' },
+          { icon: '📼', title: 'Record / replay', desc: 'real responses, offline', color: 'blue', detail: 'Record real HTTP traffic once (VCR / pytest-recording), replay it in CI. Deterministic end-to-end tests of the whole framework stack, free after the first run.' },
+          { icon: '📏', title: 'Live evals', desc: 'tokens, minutes', color: 'orange', detail: 'A curated eval set run against the real model on PRs that change prompts, models or framework versions. Gate merges on pass rate.' },
+          { icon: '🐤', title: 'Canary in prod', desc: 'real users, %', color: 'red', detail: 'Ship to a slice of traffic, compare online metrics and traces, then roll forward or back.' },
+        ]}
+        caption="From cheap and many (left) to expensive and few (right). Click a stage."
+      />
+      <CodeTabs
+        tabs={[
+          { label: 'Tool unit tests', lang: 'python', title: 'tests/test_tools.py', code: TEST_TOOLS },
+          { label: 'Scripted model', lang: 'python', title: 'tests/test_agent_flow.py', code: TEST_SCRIPTED },
+          { label: 'Record / replay', lang: 'python', title: 'tests/test_e2e_replay.py', code: TEST_REPLAY },
+        ]}
+      />
+      <Callout type="tip" title="A bug the tests found in this chapter">
+        <p>
+          Writing <code>test_calculator_rejects_code</code> revealed that our “safe” calculator happily computed <code>9**9**9</code> — a
+          number with hundreds of millions of digits that pins a CPU for ages. That’s a denial-of-service a model (or a prompt-injected web page)
+          can trigger. The shared <code>tools_impl.py</code> above now caps exponents. Tool tests are where agent security starts.
+        </p>
+      </Callout>
+
+      {/* ───────────────────────────────────────────────────────────── */}
+      <Section id="pin-and-upgrade" emoji="📌">
+        Pinning versions & upgrading safely
+      </Section>
+      <p>
+        Every sample in this chapter names the version it was written against, because every one of these frameworks broke its API at least
+        once in the last year (see the churn timeline in <PostLink to="frameworks-landscape" />). Treat framework upgrades exactly like model
+        upgrades — as behaviour changes that must pass your evals:
+      </p>
+      <Steps>
+        <Step title="Lock everything">
+          Commit a lockfile (<code>uv.lock</code>, <code>poetry.lock</code>, <code>package-lock.json</code>). Pin the framework <em>and</em> its
+          provider packages (<code>langchain-anthropic</code>, <code>@ai-sdk/anthropic</code>…) — they move independently.
+        </Step>
+        <Step title="Let a bot open upgrade PRs">
+          Renovate or Dependabot, grouped per framework, weekly. Small, frequent upgrades are far cheaper than one big jump across three
+          majors.
+        </Step>
+        <Step title="Gate on tests + evals">
+          Tool tests, scripted-model tests and replays run for free; a smoke eval suite runs against the real model. Merge only above your pass
+          threshold.
+        </Step>
+        <Step title="Read the changelog for state changes">
+          New checkpoint/session schema? Plan a migration or let in-flight runs drain first. Renamed tracing attributes? Update dashboards.
+        </Step>
+        <Step title="Canary, then roll forward">
+          Deploy to a slice of traffic; compare error rate, cost per task and eval-style online metrics; then promote. See{' '}
+          <PostLink to="production-architecture" />.
+        </Step>
+      </Steps>
+      <CodeBlock title=".github/workflows/agent-upgrade-gate.yml" lang="yaml" code={PIN_CI} />
+
+      <Quiz
+        question="Your LangGraph agent pauses with interrupt() before sending an invoice email. On resume the next day, customers receive the invoice twice. What’s the most likely cause?"
+        options={[
+          { text: 'The checkpointer lost the state overnight.', why: 'Then the run couldn’t resume at all; it would start over or fail.' },
+          { text: 'The email was sent in the same node, above the interrupt() call — and the node re-runs from its first line on resume.', correct: true, why: 'Exactly. Move side effects after the approval (or into their own node) and make them idempotent with a key.' },
+          { text: 'The model decided to send it twice.', why: 'Possible in theory, but the classic cause is node replay on resume.' },
+          { text: 'durability="sync" duplicates side effects.', why: 'Durability modes control when checkpoints are written, not how many times your code runs.' },
+        ]}
+      />
+
+      {/* ───────────────────────────────────────────────────────────── */}
+      <Section id="production-checklist" emoji="✅">
+        Production best practices
+      </Section>
+      <p>Framework-agnostic rules for taking any of the seven versions above to production:</p>
+      <BestPractices
+        groups={[
+          {
+            label: 'State & durability',
+            icon: '💾',
+            items: [
+              { level: 'must', title: 'Swap every in-memory store for a database before launch', detail: <><code>InMemorySaver</code>, <code>SQLiteSession</code>, <code>InMemorySessionService</code> and local session files are dev tools. Use Postgres/Redis/Cosmos-backed equivalents so deploys and crashes don’t erase conversations.</> },
+              { level: 'must', title: 'Make side-effecting tools idempotent', detail: 'Resumes and retries replay steps. Pass an idempotency key (run id + step) to anything that emails, pays, files tickets or writes data.' },
+              { level: 'do', title: 'Derive thread/session IDs on the server', detail: 'Bind them to the authenticated user and tenant; never trust a client-supplied thread_id to choose whose state to load.' },
+              { level: 'do', title: 'Use a durable engine for runs longer than a request', detail: <>Checkpointers, Temporal/DBOS integrations or MAF workflows for anything that waits on humans or runs for minutes. See <PostLink to="production-architecture" />.</> },
+              { level: 'avoid', title: 'Doing side effects above an interrupt()', detail: 'The node re-runs from the top on resume. Put approvals before the action, in their own node.' },
+            ],
+          },
+          {
+            label: 'Limits, tools & safety',
+            icon: '🛡️',
+            items: [
+              { level: 'must', title: 'Set hard caps outside the model', detail: <>Max turns, max tool calls, token/usage limits and a spend cap per run (<code>ModelCallLimitMiddleware</code>, <code>max_turns</code>, <code>UsageLimits</code>, <code>max_budget_usd</code>). Plus provider-side spend limits.</> },
+              { level: 'must', title: 'Gate risky tools with deterministic approval', detail: <>Interrupts, hooks or guardrails that a prompt can’t talk its way past — not “please ask before sending” in the system prompt. See <PostLink to="security-and-guardrails" />.</> },
+              { level: 'do', title: 'Restrict tools explicitly, and lazy-load at scale', detail: <>Remove what an agent doesn’t need (Claude: <code>tools=[…]</code>, not just <code>allowed_tools</code>); defer the long tail behind tool search once you pass ~10 tools (<PostLink to="tools-and-mcp" />).</> },
+              { level: 'do', title: 'Configure a fallback model and timeouts', detail: 'Provider outages and 529s happen. Fallback middleware/options plus per-tool timeouts keep a run from hanging.' },
+              { level: 'avoid', title: 'Running file/shell-capable harnesses on a host with secrets', detail: 'The Claude Agent SDK and code-interpreter tools execute real commands: container/VM sandbox, no ambient credentials, egress allow-list.' },
+            ],
+          },
+          {
+            label: 'Observability & streaming',
+            icon: '🔭',
+            items: [
+              { level: 'must', title: 'Trace every run to a backend you control', detail: <>OTel export (Logfire, LangSmith OTel, trace processors, ADK/MAF built-ins) with run/thread/user IDs on every span. See <PostLink to="observability" />.</> },
+              { level: 'do', title: 'Decide what prompt data leaves your network', detail: <>Turn off sensitive-data capture where needed (e.g. <code>trace_include_sensitive_data=False</code>) and redact PII before export.</> },
+              { level: 'do', title: 'Stream tokens and tool progress to the client', detail: 'Use the framework’s stream API end-to-end and support cancellation; a silent 30-second wait reads as an outage.' },
+            ],
+          },
+          {
+            label: 'Testing & upgrades',
+            icon: '🧪',
+            items: [
+              { level: 'must', title: 'Pin exact versions and gate upgrades on evals', detail: <>Lockfile + bot PRs + tests + a smoke eval suite + canary. Framework upgrades change behaviour like model upgrades do (<PostLink to="evaluation" />).</> },
+              { level: 'do', title: 'Unit-test tools; script the model for flow tests', detail: <>Tools are plain functions. For the loop, use fake/scripted models (<code>TestModel</code>, <code>FunctionModel</code>) and block real calls in tests (<code>ALLOW_MODEL_REQUESTS = False</code>).</> },
+              { level: 'do', title: 'Record/replay end-to-end tests', detail: 'VCR-style cassettes give deterministic, free CI runs through the whole framework stack. Re-record deliberately after upgrades.' },
+              { level: 'avoid', title: 'Letting framework types leak into your API', detail: 'Translate framework events into your own schema at one adapter so a migration touches one file, not your frontend.' },
+            ],
+          },
+        ]}
+      />
+
       <KeyTakeaways
         items={[
           'Every framework replaces the same handful of raw-SDK chores: tool schemas, the loop, tool dispatch, memory, tracing.',
@@ -601,7 +824,10 @@ export default function Post() {
           'Claude Agent SDK = the Claude Code harness: built-in tools, in-process MCP, hooks, subagents, permissions. CrewAI = Agents + Tasks + Crew (+ Flows).',
           'Pydantic AI = typed deps and validated outputs. Google ADK = Agent + Runner + SessionService + events. Mastra = TS agents with zod tools.',
           'For a toy, line counts are similar; the difference is how much production plumbing you get for free — and how much you must learn.',
-          'Memory is opt-in, docstrings are prompts, tutorials go stale fast, and you should never eval() model output.',
+          'Production is mostly configuration: a DB-backed checkpointer/session, hard limits, a fallback model, approval gates, streaming and OTel tracing — every framework has a knob for each.',
+          'Resume means replay: keep side effects idempotent and out of the code above an interrupt(); derive thread IDs server-side.',
+          'Test in layers: tool unit tests and scripted-model tests (free), record/replay (free after one run), live evals on PRs, canaries in prod.',
+          'Pin exact versions and treat framework upgrades like model upgrades — gated by evals. Memory is opt-in, docstrings are prompts, and never eval() model output.',
         ]}
       />
 
@@ -641,7 +867,34 @@ export default function Post() {
           <a href="https://mastra.ai/docs/agents/using-tools" target="_blank" rel="noreferrer">Mastra tools</a>
         </li>
         <li>
-          <a href="https://docs.claude.com/en/docs/agents-and-tools/tool-use/overview" target="_blank" rel="noreferrer">Anthropic tool use (raw SDK)</a>
+          <a href="https://platform.claude.com/docs/en/agents-and-tools/tool-use/overview" target="_blank" rel="noreferrer">Anthropic tool use (raw SDK)</a> ·{' '}
+          <a href="https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool" target="_blank" rel="noreferrer">Tool search tool</a>
+        </li>
+        <li>
+          Production: <a href="https://docs.langchain.com/oss/python/langgraph/durable-execution" target="_blank" rel="noreferrer">LangGraph durable execution</a> ·{' '}
+          <a href="https://docs.langchain.com/oss/python/langgraph/checkpointers" target="_blank" rel="noreferrer">LangGraph checkpointers</a> ·{' '}
+          <a href="https://docs.langchain.com/oss/python/langchain/middleware/built-in" target="_blank" rel="noreferrer">LangChain built-in middleware</a>
+        </li>
+        <li>
+          <a href="https://openai.github.io/openai-agents-python/tracing/" target="_blank" rel="noreferrer">OpenAI Agents SDK tracing</a> ·{' '}
+          <a href="https://openai.github.io/openai-agents-python/mcp/" target="_blank" rel="noreferrer">MCP in the Agents SDK</a> ·{' '}
+          <a href="https://docs.temporal.io/develop/python/integrations/openai-agents-sdk" target="_blank" rel="noreferrer">Temporal × OpenAI Agents SDK</a>
+        </li>
+        <li>
+          <a href="https://code.claude.com/docs/en/agent-sdk/python" target="_blank" rel="noreferrer">Claude Agent SDK Python reference</a> ·{' '}
+          <a href="https://code.claude.com/docs/en/agent-sdk/tool-search" target="_blank" rel="noreferrer">Claude Agent SDK tool search</a>
+        </li>
+        <li>
+          <a href="https://pydantic.dev/docs/ai/guides/testing/" target="_blank" rel="noreferrer">Pydantic AI testing</a> ·{' '}
+          <a href="https://pydantic.dev/docs/ai/integrations/durable_execution/overview/" target="_blank" rel="noreferrer">Pydantic AI durable execution</a>
+        </li>
+        <li>
+          <a href="https://adk.dev/sessions/session/" target="_blank" rel="noreferrer">ADK sessions</a> ·{' '}
+          <a href="https://adk.dev/deploy/" target="_blank" rel="noreferrer">ADK deployment</a> ·{' '}
+          <a href="https://learn.microsoft.com/en-us/agent-framework/workflows/checkpoints" target="_blank" rel="noreferrer">MAF workflow checkpoints</a>
+        </li>
+        <li>
+          <a href="https://github.com/kiwicom/pytest-recording" target="_blank" rel="noreferrer">pytest-recording (VCR for pytest)</a>
         </li>
       </ul>
 

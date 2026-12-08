@@ -220,3 +220,102 @@ def feedback(trace_id: str, thumbs_up: bool, comment: str | None = None):
     )
     return {"ok": True}
 `
+
+export const CONTEXT_PY = `
+# context_telemetry.py — know WHAT is filling the context window, per call
+# (custom "app.context.*" attributes: the GenAI semconv doesn't standardise a breakdown yet)
+from anthropic import Anthropic
+from opentelemetry import trace
+
+client = Anthropic()
+MODEL = "claude-sonnet-5-5"
+PRICE_PER_MTOK = {"input": ..., "cache_read": ..., "cache_write": ..., "output": ...}   # fill from the pricing page
+
+def count(**kw) -> int:
+    # the token-counting endpoint is free to call and uses the model's real tokenizer
+    return client.messages.count_tokens(model=MODEL, **kw).input_tokens
+
+def record_context(span, system: str, tools: list, history: list, retrieved: list[str]):
+    base = [{"role": "user", "content": "x"}]
+    sys_tok   = count(system=system, messages=base)
+    tools_tok = count(system=system, tools=tools, messages=base) - sys_tok           # tool definitions
+    hist_tok  = count(system=system, messages=history) - sys_tok
+    rag_tok   = count(messages=[{"role": "user", "content": "\\n".join(retrieved)}])
+    span.set_attributes({
+        "app.context.system_tokens": sys_tok,
+        "app.context.tool_def_tokens": tools_tok,       # ← the number that explodes with MCP servers
+        "app.context.tools_loaded": len(tools),
+        "app.context.history_tokens": hist_tok,
+        "app.context.retrieved_tokens": rag_tok,
+    })
+    # Sample this (e.g. 1% of calls or on deploys): counting adds a request per component.
+
+def record_usage(span, usage):
+    """After the real call: cache efficiency + cost, straight from the API's usage block."""
+    cr, cw = usage.cache_read_input_tokens or 0, usage.cache_creation_input_tokens or 0
+    total_in = usage.input_tokens + cr + cw
+    cost = (usage.input_tokens * PRICE_PER_MTOK["input"] + cr * PRICE_PER_MTOK["cache_read"]
+            + cw * PRICE_PER_MTOK["cache_write"] + usage.output_tokens * PRICE_PER_MTOK["output"]) / 1e6
+    span.set_attributes({
+        "gen_ai.usage.cache_read.input_tokens": cr,
+        "app.cache.hit_ratio": cr / total_in if total_in else 0.0,   # watch this after every prompt edit
+        "app.cost.usd": round(cost, 6),
+        "app.context.utilisation": total_in / 200_000,               # share of the context window used
+    })
+`
+
+export const MCP_TRACE_JSON = `
+// What travels over the wire: an MCP tools/call request carrying W3C trace context in params._meta
+// (standardised by MCP SEP-414). The server makes this span the parent of its own spans.
+{
+  "jsonrpc": "2.0",
+  "id": 42,
+  "method": "tools/call",
+  "params": {
+    "name": "get_order",
+    "arguments": { "order_id": "5521" },
+    "_meta": {
+      "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+      "tracestate": "vendor=opaque",
+      "baggage": "tenant.id=acme,release=1.4.2"
+    }
+  }
+}
+`
+
+export const PROPAGATE_PY = `
+# propagate.py — carry the trace across process boundaries with the OTel propagation API
+from opentelemetry import context, propagate, trace
+
+tracer = trace.get_tracer("support-agent")
+
+# ── client side (agent → MCP server, sub-agent, or queue) ─────────────────────
+def call_mcp_tool(session, name: str, args: dict):
+    with tracer.start_as_current_span(f"tools/call {name}", kind=trace.SpanKind.CLIENT) as span:
+        span.set_attributes({"mcp.method.name": "tools/call", "gen_ai.tool.name": name})
+        meta: dict[str, str] = {}
+        propagate.inject(meta)                  # writes traceparent / tracestate / baggage
+        # Many MCP SDKs + instrumentations now do this for you; if yours doesn't,
+        # put \`meta\` into the request's params._meta (see the JSON above).
+        return send_tools_call(session, name, args, meta)
+
+# ── server side (MCP server, worker pulling from a queue) ─────────────────────
+def handle_tools_call(params: dict):
+    parent = propagate.extract(params.get("_meta", {}))      # rebuild the caller's context
+    with tracer.start_as_current_span(f"tools/call {params['name']}", context=parent,
+                                      kind=trace.SpanKind.SERVER):
+        return TOOLS[params["name"]](**params["arguments"])
+
+# For async jobs (a queue message processed minutes later) prefer a span LINK over a
+# parent: start a new trace, and add trace.Link(extracted_span_context) so the UI can jump between them.
+`
+
+export const SAMPLING_ENV = `
+# Head sampling with standard OTel SDK env vars: keep 10% of NEW traces,
+# but always follow the parent's decision so a trace is never half-sampled.
+export OTEL_TRACES_SAMPLER=parentbased_traceidratio
+export OTEL_TRACES_SAMPLER_ARG=0.1
+
+# Cap giant attribute values (tool results, retrieved docs) so one span can't be 5 MB.
+export OTEL_ATTRIBUTE_VALUE_LENGTH_LIMIT=8192
+`

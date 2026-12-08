@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { ChartCard, SERIES, axisProps, gridProps, legendProps, tooltipProps } from '@/kit'
 
 /* -------------------------------------------------------------------------- */
@@ -134,5 +134,101 @@ export function TruncationWidget() {
         </div>
       </div>
     </div>
+  )
+}
+
+/* -------------------------------------------------------------------------- */
+/*  One turn as a trace waterfall (illustrative)                              */
+/* -------------------------------------------------------------------------- */
+
+const T0 = -900
+const T1 = 1700
+const SPANS: { name: string; sub: string; start: number; end: number; c: number; open?: boolean }[] = [
+  { name: 'user.speech', sub: 'caller talking', start: -900, end: 0, c: 0 },
+  { name: 'stt.stream', sub: 'partials → final', start: -880, end: 70, c: 1 },
+  { name: 'turn.end_of_turn', sub: 'endpointing wait', start: 0, end: 330, c: 2 },
+  { name: 'llm.generate', sub: 'TTFT ≈ 300 ms', start: 330, end: 640, c: 3 },
+  { name: 'tts.synthesize', sub: 'first clause → audio', start: 600, end: 730, c: 4 },
+  { name: 'transport.playout', sub: 'network + jitter buffer', start: 730, end: 800, c: 5 },
+  { name: 'agent.speech', sub: 'caller hears the reply', start: 800, end: 1700, c: 0, open: true },
+]
+const pct = (t: number) => ((t - T0) / (T1 - T0)) * 100
+
+export function TurnWaterfall() {
+  return (
+    <ChartCard
+      title="One turn, as a trace: what your dashboard should show"
+      subtitle="Illustrative timings in ms, measured from “caller stops talking” (0). One trace per call, one span per stage per turn."
+      caption="When a call feels slow, this view tells you which stage to blame. Here the endpointing wait is the biggest single slice, which is typical."
+    >
+      <div className="relative">
+        <div className="pointer-events-none absolute inset-y-0 left-[150px] right-0 sm:left-[190px]">
+          <div className="absolute inset-y-0 border-l-2 border-dashed border-ink/40" style={{ left: `${pct(0)}%` }} />
+          <div className="absolute inset-y-0 border-l-2 border-dashed border-red/60" style={{ left: `${pct(800)}%` }} />
+        </div>
+        <div className="space-y-2">
+          {SPANS.map((s) => (
+            <div key={s.name} className="flex items-center gap-3">
+              <div className="w-[138px] shrink-0 sm:w-[178px]">
+                <div className="font-mono text-[12px] font-semibold text-ink">{s.name}</div>
+                <div className="text-[11px] text-muted">{s.sub}</div>
+              </div>
+              <div className="relative h-6 flex-1 rounded bg-paper">
+                <div
+                  className={`absolute inset-y-0.5 ${s.open ? 'rounded-l' : 'rounded'}`}
+                  style={{
+                    left: `${pct(s.start)}%`,
+                    width: `${pct(s.end) - pct(s.start)}%`,
+                    background: SERIES[s.c],
+                    opacity: s.open ? 0.55 : 0.9,
+                  }}
+                  title={`${s.start} → ${s.end} ms`}
+                />
+                {!s.open && (
+                  <span className="absolute top-1 text-[10.5px] font-semibold text-ink" style={{ left: `calc(${pct(s.end)}% + 4px)` }}>
+                    {s.end - s.start} ms
+                  </span>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="mt-3 flex gap-3 pl-[150px] text-[11.5px] sm:pl-[190px]">
+          <span className="text-ink-soft">┆ 0 ms: caller stops</span>
+          <span className="font-semibold text-red">┆ 800 ms: first audio heard (voice-to-voice)</span>
+        </div>
+      </div>
+    </ChartCard>
+  )
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Load test: latency vs concurrent calls per worker (illustrative)           */
+/* -------------------------------------------------------------------------- */
+
+const load = [1, 4, 8, 12, 16, 20, 24, 28, 32, 36, 40].map((n) => {
+  const knee = Math.max(0, n - 20)
+  return { n, p50: Math.round(760 + 4 * n + 6 * knee ** 1.6), p95: Math.round(1050 + 8 * n + 14 * knee ** 1.7) }
+})
+
+export function LoadTestChart() {
+  return (
+    <ChartCard
+      title="A load test finds the knee"
+      subtitle="Illustrative, not measured: voice-to-voice latency as concurrent calls per worker grow. The shape is typical; your numbers depend on CPU, models and provider quotas."
+    >
+      <ResponsiveContainer width="100%" height={280}>
+        <LineChart data={load} margin={{ left: 8, right: 16 }}>
+          <CartesianGrid {...gridProps} />
+          <XAxis dataKey="n" {...axisProps} label={{ value: 'concurrent calls per worker', position: 'insideBottom', offset: -2, fontSize: 12 }} />
+          <YAxis {...axisProps} unit=" ms" width={70} />
+          <Tooltip {...tooltipProps} formatter={(v, n) => [`${v} ms`, n]} labelFormatter={(n) => `${n} calls`} />
+          <Legend {...legendProps} />
+          <ReferenceLine y={1500} stroke="#ec4647" strokeDasharray="4 4" label={{ value: 'p95 SLO 1,500 ms', position: 'insideTopLeft', fontSize: 11, fill: '#ec4647' }} />
+          <Line dataKey="p50" name="p50 voice-to-voice" stroke={SERIES[0]} strokeWidth={2} dot={false} isAnimationActive={false} />
+          <Line dataKey="p95" name="p95 voice-to-voice" stroke={SERIES[1]} strokeWidth={2} dot={false} isAnimationActive={false} />
+        </LineChart>
+      </ResponsiveContainer>
+    </ChartCard>
   )
 }

@@ -268,3 +268,128 @@ python -m livekit.agents start receptionist.py --dev
 
 # 2. Behaviour tests (text mode, no audio)
 pytest -q test_receptionist.py`
+
+
+export const handoffCode = `"""handoffs.py - lazy tools for voice: each phase of the call is its own small agent.
+The front desk loads 2 tools, not 25. Billing tools load only after a handoff, so every turn
+before that has a shorter prompt and a faster first token.
+"""
+from livekit.agents import Agent, RunContext, function_tool
+
+from clinic import find_slots, lookup_invoice, send_payment_link   # your business logic
+
+
+class Billing(Agent):
+    def __init__(self, chat_ctx) -> None:
+        super().__init__(
+            instructions="You handle billing questions for Bright Smile Dental. Short spoken sentences. "
+                         "Never take card numbers by voice: send a secure payment link instead.",
+            chat_ctx=chat_ctx,               # carry the conversation so far, no "please repeat"
+        )
+
+    @function_tool
+    async def get_invoice(self, ctx: RunContext, patient_phone: str) -> str:
+        """Look up the latest invoice for a patient by phone number."""
+        inv = await lookup_invoice(patient_phone)
+        return f"{inv.amount_words}, due {inv.due_words}."        # speakable, not JSON
+
+    @function_tool
+    async def text_payment_link(self, ctx: RunContext, patient_phone: str) -> str:
+        """Text the patient a secure payment link. Only after they agree out loud."""
+        await send_payment_link(patient_phone)
+        return "Link sent."
+
+
+class FrontDesk(Agent):
+    def __init__(self) -> None:
+        super().__init__(instructions="You are Maya, the receptionist. Book cleanings and check-ups. "
+                                      "For anything about bills or payments, hand off to billing.")
+
+    @function_tool
+    async def check_availability(self, ctx: RunContext, day: str) -> str:
+        """Find free appointment slots on a day (YYYY-MM-DD)."""
+        return ", ".join(await find_slots(day)) or "No free slots that day."
+
+    @function_tool
+    async def transfer_to_billing(self, ctx: RunContext):
+        """The caller has a question about a bill, an invoice or a payment."""
+        # Returning an Agent hands the session over; the string is spoken during the switch.
+        return Billing(chat_ctx=self.chat_ctx), "Sure, let me pull up your billing details."
+`
+
+export const opsCode = `"""ops.py - the production wiring around the receptionist: failover, warm-up, tracing.
+Check option names against your livekit-agents version; they move between releases.
+"""
+from livekit.agents import AgentServer, AgentSession, JobContext, JobProcess, inference, llm, stt, tts
+from livekit.agents.telemetry import set_tracer_provider
+from livekit.plugins import anthropic, assemblyai, cartesia, deepgram, elevenlabs, silero
+from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import BatchSpanProcessor
+
+from receptionist import Receptionist
+
+server = AgentServer()
+
+
+def prewarm(proc: JobProcess) -> None:
+    # Load model weights once per worker process, not on the first "hello".
+    proc.userdata["vad"] = silero.VAD.load()
+
+server.setup_fnc = prewarm
+
+
+def setup_tracing(call_id: str) -> None:
+    provider = TracerProvider()
+    provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter()))   # Langfuse, Honeycomb...
+    # One trace per call; every turn, STT/LLM/TTS step and tool call becomes a span.
+    set_tracer_provider(provider, metadata={"call.id": call_id})
+
+
+@server.rtc_session(agent_name="receptionist")
+async def entrypoint(ctx: JobContext) -> None:
+    setup_tracing(ctx.room.name)
+    session = AgentSession(
+        vad=ctx.proc.userdata["vad"],
+        # Ordered failover: if the primary errors or times out, the next one takes over mid-call.
+        stt=stt.FallbackAdapter([deepgram.STTv2(model="flux-general-en"), assemblyai.STT()]),
+        llm=llm.FallbackAdapter([anthropic.LLM(model="claude-haiku-5-5", caching="ephemeral"),
+                                 anthropic.LLM(model="claude-sonnet-5-5", caching="ephemeral")]),
+        tts=tts.FallbackAdapter([cartesia.TTS(model="sonic-3"), elevenlabs.TTS()]),
+        turn_handling={"turn_detection": inference.TurnDetector()},
+    )
+    # Don't upload raw call audio unless you have consent and a retention policy.
+    await session.start(agent=Receptionist(), room=ctx.room, record={"audio": False})
+`
+
+export const loadTestCode = `"""load_test.py - ramp synthetic callers and find the knee BEFORE your customers do.
+Each 'caller' is a scripted bot that joins a room (or dials your SIP number), speaks recorded
+utterances with natural pauses, interrupts once, and measures what it hears back.
+"""
+import asyncio
+import statistics
+
+from my_sim import SyntheticCaller          # wraps your simulation tool or a LiveKit test client
+
+SCRIPTS = ["book_cleaning.wav", "reschedule.wav", "billing_question.wav", "noisy_street.wav"]
+
+
+async def one_call(i: int) -> list[float]:
+    caller = SyntheticCaller(script=SCRIPTS[i % len(SCRIPTS)], interrupt_once=True)
+    return await caller.run()               # voice-to-voice latency (ms) for every turn
+
+
+async def ramp(steps=(5, 10, 20, 40, 80)) -> None:
+    for concurrent in steps:
+        results = await asyncio.gather(*(one_call(i) for i in range(concurrent)))
+        turns = sorted(ms for call in results for ms in call)
+        p50 = statistics.median(turns)
+        p95 = turns[int(0.95 * (len(turns) - 1))]
+        print(f"{concurrent:>3} calls  p50={p50:.0f} ms  p95={p95:.0f} ms")
+        if p95 > 1500:                      # your SLO: stop and look at CPU, rate limits, quotas
+            print("SLO broken - this is your per-worker / per-account ceiling")
+            break
+
+
+asyncio.run(ramp())
+`

@@ -192,3 +192,45 @@ export function TransportScene() {
     </IsoScene>
   )
 }
+
+/* ------------------------------ 4. Handoffs = lazy-loaded tools for voice ------------------------------ */
+export function HandoffScene() {
+  return (
+    <IsoScene unit={U} maxHeight={420} label="A caller talks to a front-desk agent with two tools; billing and clinical agents with their own tools are only loaded after a handoff; a human is reachable by SIP transfer">
+      <Pads list={[[0, 0], [4.6, 0, 1.9], [10.2, -3.4, 1.9], [10.2, 3.4, 1.9], [15.4, 0, 1.5]]} />
+      <Pipe a={[0.6, 0]} b={[3.7, 0]} color="orange" bidirectional packets={2} />
+      <Pipe a={[5.4, -0.6]} b={[9.4, -3.0]} color="violet" dashed />
+      <Pipe a={[5.4, 0.6]} b={[9.4, 3.0]} color="violet" dashed />
+      <Pipe a={[5.6, 0]} b={[14.7, 0]} z={0.4} color="pink" dashed />
+      <IsoPerson {...at(0, 0)} z={0.25} label="caller" />
+      <IsoAgent {...box(4.6, 0, 1.1, 1.1)} z={0.25} s={1.1} color="violet" label="front desk" sublabel="2 tools · short prompt" />
+      <IsoAgent {...box(10.2, -3.4, 1, 1)} z={0.25} s={1} color="blue" label="billing" sublabel="loads on handoff · 3 tools" />
+      <IsoAgent {...box(10.2, 3.4, 1, 1)} z={0.25} s={1} color="aqua" label="clinical triage" sublabel="loads on handoff · 4 tools" />
+      <IsoServer {...box(15.4, 0, 0.8, 0.8)} z={0.25} s={0.8} color="pink" label="human" sublabel="SIP transfer + summary" />
+    </IsoScene>
+  )
+}
+
+/* ------------------------------ 5. Resilient deployment ------------------------------ */
+export function ResilienceScene() {
+  return (
+    <IsoScene unit={U} maxHeight={440} label="Calls arrive at a dispatcher that sends each to a warm worker below its load threshold; each worker has an ordered fallback chain for STT, LLM and TTS providers">
+      <Pads list={[[0, 0], [4.6, 0, 1.5], [9.2, -3.2, 1.5], [9.2, 0, 1.5], [9.2, 3.2, 1.5], [14.6, -2.6, 1.5], [14.6, 0, 1.5], [14.6, 2.6, 1.5]]} />
+      <Pipe a={[0.6, 0]} b={[3.9, 0]} color="orange" packets={2} />
+      <Pipe a={[5.3, -0.4]} b={[8.5, -3.0]} color="slate" />
+      <Pipe a={[5.4, 0]} b={[8.5, 0]} color="slate" />
+      <Pipe a={[5.3, 0.4]} b={[8.5, 3.0]} color="slate" dashed />
+      <Pipe a={[9.9, 0]} b={[13.9, -2.4]} color="blue" />
+      <Pipe a={[9.9, 0]} b={[13.9, 0]} color="violet" />
+      <Pipe a={[9.9, 0]} b={[13.9, 2.4]} color="green" />
+      <IsoPerson {...at(0, 0)} z={0.25} label="calls" sublabel="SIP + WebRTC" />
+      <IsoBlock {...box(4.6, 0, 0.9, 0.9)} z={0.25} w={0.9} d={0.9} h={0.5} color="yellow" icon="🚦" label="dispatcher" sublabel="skips busy workers" />
+      <IsoServer {...box(9.2, -3.2, 0.8, 0.8)} z={0.25} s={0.8} label="worker A" sublabel="CPU 45%" />
+      <IsoServer {...box(9.2, 0, 0.8, 0.8)} z={0.25} s={0.8} label="worker B" sublabel="warm · VAD loaded" />
+      <IsoServer {...box(9.2, 3.2, 0.8, 0.8)} z={0.25} s={0.8} color="red" label="worker C" sublabel="draining (deploy)" />
+      <IsoBlock {...box(14.6, -2.6, 0.9, 0.9)} z={0.25} w={0.9} d={0.9} h={0.55} color="blue" icon="👂" label="STT A → STT B" />
+      <IsoBlock {...box(14.6, 0, 0.9, 0.9)} z={0.25} w={0.9} d={0.9} h={0.55} color="violet" icon="🧠" label="LLM A → LLM B" />
+      <IsoBlock {...box(14.6, 2.6, 0.9, 0.9)} z={0.25} w={0.9} d={0.9} h={0.55} color="green" icon="🗣️" label="TTS A → TTS B" />
+    </IsoScene>
+  )
+}

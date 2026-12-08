@@ -45,7 +45,7 @@ export function CostChart() {
           <YAxis {...axisProps} unit="¢" />
           <Tooltip {...tooltipProps} formatter={(v) => `${v}¢`} />
           <Legend {...legendProps} />
-          <Line dataKey="p50" name="p50 cost / task" stroke={SERIES[0]} strokeWidth={2} dot={false} />
+          <Line dataKey="p50" name="p50 cost / task" stroke={SERIES[0]} strokeWidth={2} dot={false} isAnimationActive={false} />
           <Line dataKey="p95" name="p95 cost / task" stroke={SERIES[1]} strokeWidth={2} dot={false} />
         </LineChart>
       </ResponsiveContainer>
@@ -68,7 +68,7 @@ export function ErrorChart() {
           <Tooltip {...tooltipProps} formatter={(v) => `${v}%`} />
           <Legend {...legendProps} />
           <ReferenceLine y={5} stroke={SERIES[7]} strokeDasharray="4 4" label={{ value: 'alert: 5%', fill: '#666', fontSize: 12, position: 'insideTopLeft' }} />
-          <Line dataKey="tool" name="tool-call error rate" stroke={SERIES[0]} strokeWidth={2} dot={false} />
+          <Line dataKey="tool" name="tool-call error rate" stroke={SERIES[0]} strokeWidth={2} dot={false} isAnimationActive={false} />
           <Line dataKey="llm" name="LLM API error rate" stroke={SERIES[1]} strokeWidth={2} dot={false} />
         </LineChart>
       </ResponsiveContainer>
@@ -105,6 +105,67 @@ export function LoopChart() {
           <Tooltip {...tooltipProps} />
           <Bar dataKey="runs" name="runs" fill={SERIES[0]} radius={[4, 4, 0, 0]} />
         </BarChart>
+      </ResponsiveContainer>
+    </ChartCard>
+  )
+}
+
+/* context-window composition per LLM call, before/after lazy tool loading (illustrative) */
+const ctx = [
+  { cfg: 'All 5 MCP servers loaded', system: 2.1, tools: 72, history: 6.5, retrieved: 4.2, user: 0.2 },
+  { cfg: 'Tool search (deferred)', system: 2.1, tools: 3.6, history: 6.5, retrieved: 4.2, user: 0.2 },
+  { cfg: '+ trimmed history', system: 2.1, tools: 3.6, history: 2.4, retrieved: 4.2, user: 0.2 },
+]
+
+export function ContextChart() {
+  return (
+    <ChartCard
+      title="What is actually in the context window? (thousands of tokens per call)"
+      subtitle="Illustrative breakdown for one agent step. Tool-definition sizes modelled on Anthropic’s published example (~72K tokens of MCP tool schemas up front vs a few K with the Tool Search Tool). You only see this if you log it."
+    >
+      <ResponsiveContainer width="100%" height={270}>
+        <BarChart data={ctx} layout="vertical" margin={{ top: 4, right: 24, left: 20, bottom: 0 }}>
+          <CartesianGrid {...gridProps} horizontal={false} vertical />
+          <XAxis type="number" unit="K" {...axisProps} />
+          <YAxis type="category" dataKey="cfg" width={170} {...axisProps} />
+          <Tooltip {...tooltipProps} formatter={(v) => `${v}K tokens`} />
+          <Legend {...legendProps} />
+          <Bar dataKey="system" name="system prompt" stackId="a" fill={SERIES[0]} isAnimationActive={false} />
+          <Bar dataKey="tools" name="tool definitions" stackId="a" fill={SERIES[1]} isAnimationActive={false} />
+          <Bar dataKey="history" name="conversation history" stackId="a" fill={SERIES[2]} isAnimationActive={false} />
+          <Bar dataKey="retrieved" name="retrieved docs" stackId="a" fill={SERIES[3]} isAnimationActive={false} />
+          <Bar dataKey="user" name="user message" stackId="a" fill={SERIES[4]} isAnimationActive={false} radius={[0, 4, 4, 0]} />
+        </BarChart>
+      </ResponsiveContainer>
+    </ChartCard>
+  )
+}
+
+/* error budget burn over a 30-day SLO window (illustrative) */
+const budget = Array.from({ length: 30 }, (_, i) => {
+  const d = i + 1
+  const ideal = +(100 - (100 / 30) * d).toFixed(1)
+  // steady burn, then an incident on day 12–13 burns ~35% of the budget in two days
+  const actual = d < 12 ? 100 - 2.2 * d : d < 14 ? 100 - 2.2 * 11 - 17.5 * (d - 11) : 100 - 2.2 * 11 - 35 - 1.6 * (d - 13)
+  return { day: `D${d}`, ideal, actual: +Math.max(actual, 0).toFixed(1) }
+})
+
+export function BudgetChart() {
+  return (
+    <ChartCard
+      title="Error budget remaining (%) — task-success SLO of 97% over 30 days"
+      subtitle="Illustrative. The dashed line is a perfectly even burn. A bad deploy on day 12 burned a third of the month’s budget in two days — a fast-burn alert should page within the hour, not at day 30."
+    >
+      <ResponsiveContainer width="100%" height={260}>
+        <LineChart data={budget} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
+          <CartesianGrid {...gridProps} />
+          <XAxis dataKey="day" {...axisProps} interval={4} />
+          <YAxis {...axisProps} domain={[0, 100]} unit="%" />
+          <Tooltip {...tooltipProps} formatter={(v) => `${v}%`} />
+          <Legend {...legendProps} />
+          <Line dataKey="actual" name="budget remaining" stroke={SERIES[0]} strokeWidth={2} dot={false} isAnimationActive={false} />
+          <Line dataKey="ideal" name="even burn" stroke={SERIES[1]} strokeWidth={2} strokeDasharray="5 5" dot={false} isAnimationActive={false} />
+        </LineChart>
       </ResponsiveContainer>
     </ChartCard>
   )

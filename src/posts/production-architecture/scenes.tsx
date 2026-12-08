@@ -5,6 +5,7 @@ import {
   IsoConnector,
   IsoCylinder,
   IsoDatabase,
+  IsoDocs,
   IsoLabel,
   IsoOrb,
   IsoPerson,
@@ -338,5 +339,109 @@ export function StreamScene() {
       {lane(0, 'SSE', 'plain HTTP · one way · auto-reconnect', 'orange', false, 'EventSource / fetch')}
       {lane(7, 'WebSocket', 'own protocol · two way', 'blue', true, 'new WebSocket()')}
     </IsoScene>
+  )
+}
+
+/* -------------------------------------------------------------------------- */
+/*  4. Tools & MCP at scale: lazy loading + stateless servers behind a gateway */
+/* -------------------------------------------------------------------------- */
+
+const mcpSteps = [
+  {
+    title: 'The naive way: every tool schema in every request',
+    body: 'Five MCP servers (GitHub, Slack, Sentry, Grafana, Splunk) can add ~55k tokens of tool definitions before the agent reads a single word of the task. You pay for them on every call, they push real context out, and tool choice gets worse past ~30–50 tools.',
+    active: ['ctx', 'worker', 'catalog', 's1', 's2', 's3'],
+  },
+  {
+    title: 'Lazy loading: send the catalog, but load almost nothing',
+    body: 'Mark tools defer_loading: true. The full definitions still travel in the request, but only the tool-search tool and your 3–5 “hot” tools enter the model’s context. The context window stays small and the cached prefix stays stable.',
+    active: ['ctx', 'worker', 'search'],
+  },
+  {
+    title: 'The model searches the catalog when it needs a tool',
+    body: '“I need to look up an invoice” → the agent calls tool search (regex or BM25). By default up to 5 matching definitions are appended to the conversation — appended, not swapped, so the prompt cache survives.',
+    active: ['worker', 'search', 'catalog'],
+  },
+  {
+    title: 'Every call goes through an MCP gateway',
+    body: 'One choke point for tools, like the LLM gateway is for models: it injects tenant-scoped credentials, enforces the per-tenant tool allowlist, rate-limits on the Mcp-Method / Mcp-Name headers, and logs every call with the run_id.',
+    active: ['worker', 'gateway', 'policy'],
+  },
+  {
+    title: 'Stateless MCP servers scale like any web service',
+    body: 'Since the 2026-07-28 MCP spec dropped protocol sessions, any request can hit any replica behind a plain round-robin load balancer — no sticky sessions, no shared session store. Scale each server on its own.',
+    active: ['gateway', 's1', 's2', 's3'],
+  },
+  {
+    title: 'Trim the result before it reaches the model',
+    body: 'Tool outputs cost context too — often more than the schemas. Return only the fields needed, paginate with a cursor, and park big blobs in object storage behind a handle. The context grows a little, not a lot.',
+    active: ['gateway', 'worker', 'ctx'],
+  },
+]
+
+export function McpScaleFlow() {
+  const MAIN = 3.5
+  const TOPR = -3
+  const BOTR = 10
+  return (
+    <div className="lg:-mx-6">
+      <FlowPlayer title="🔌 Tools at scale: lazy loading + a gateway in front of stateless MCP servers" steps={mcpSteps}>
+        {(ctx) => {
+          const { step, isActive, isDim } = ctx
+          const p = (id: string) => ({ active: isActive(id), dim: isDim(id) })
+          const box = (c: number, r: number, w = 1, d = 1) => {
+            const [X, Y] = at(c, r)
+            return { x: X - w / 2, y: Y - d / 2 }
+          }
+          const eager = step === 0
+          const ctxH = eager ? 2.6 : step === 5 ? 0.95 : 0.6
+          const ctxSub = eager ? '~55k tokens of tool schemas' : step >= 2 ? 'search + 3–5 tools loaded' : 'search tool + hot tools only'
+          return (
+            <IsoScene unit={46} maxHeight={560} label="Lazy tool loading and a gateway in front of stateless MCP servers">
+              <Tile c={-10} r={MAIN} color={CORE} />
+              <Tile c={-5} r={MAIN} color={COMPUTE} />
+              <Tile c={-5} r={TOPR} color={CORE} />
+              <Tile c={0.5} r={TOPR} color={DATA} />
+              <Tile c={1} r={MAIN} color={EDGE} />
+              <Tile c={1} r={BOTR} color={EDGE} />
+              <Tile c={7} r={TOPR} color={COMPUTE} />
+              <Tile c={7} r={MAIN} color={COMPUTE} />
+              <Tile c={7} r={BOTR} color={COMPUTE} />
+
+              <Pipe ctx={ctx} a="ctx" b="worker" from={v(-9.2, MAIN)} to={v(-5.8, MAIN)} color="violet" bidirectional />
+              <Pipe ctx={ctx} a="worker" b="search" from={v(-5, MAIN - 0.9)} to={v(-5, TOPR + 0.9)} color="aqua" bidirectional />
+              <Pipe ctx={ctx} a="search" b="catalog" from={v(-4.2, TOPR)} to={v(-0.4, TOPR)} color="aqua" bidirectional />
+              <Pipe ctx={ctx} a="worker" b="gateway" from={v(-4.2, MAIN)} to={v(0.2, MAIN)} color="orange" bidirectional />
+              <Pipe ctx={ctx} a="gateway" b="policy" from={v(1, MAIN + 0.9)} to={v(1, BOTR - 0.9)} color="red" />
+              <Pipe ctx={ctx} a="gateway" b="s1" from={v(1.7, MAIN - 0.5)} to={v(6.2, TOPR + 0.5)} color="green" packets={1} />
+              <Pipe ctx={ctx} a="gateway" b="s2" from={v(1.8, MAIN)} to={v(6.2, MAIN)} color="green" packets={1} />
+              <Pipe ctx={ctx} a="gateway" b="s3" from={v(1.7, MAIN + 0.5)} to={v(6.2, BOTR - 0.5)} color="green" packets={1} />
+              {eager && <Pipe ctx={ctx} a="catalog" b="ctx" from={v(0.5, TOPR - 0.8, 0.9)} via={[v(-10, TOPR - 0.8, 0.9)]} to={v(-10, MAIN - 0.9, 0.9)} color="red" packets={3} />}
+
+              <IsoBlock
+                {...box(-10, MAIN, 1.1, 1.1)}
+                z={0.25}
+                w={1.1}
+                d={1.1}
+                h={ctxH}
+                color={eager ? 'red' : 'green'}
+                icon="🪟"
+                label="Context window"
+                sublabel={ctxSub}
+                {...p('ctx')}
+              />
+              <IsoAgent {...box(-5, MAIN)} z={0.25} color="violet" label="Agent worker" sublabel="one run" {...p('worker')} />
+              <IsoBlock {...box(-5, TOPR)} z={0.25} h={0.7} color="aqua" icon="🔎" label="Tool search" sublabel="regex · BM25 · custom" {...p('search')} />
+              <IsoDocs {...box(0.5, TOPR, 0.8, 1)} z={0.25} count={5} color="blue" label="Deferred catalog" sublabel="hundreds of schemas" {...p('catalog')} />
+              <IsoBlock {...box(1, MAIN, 1.1, 1.1)} z={0.25} w={1.1} d={1.1} h={1.1} color="orange" icon="🚪" label="MCP gateway" sublabel="auth · allowlist · limits" {...p('gateway')} />
+              <IsoBlock {...box(1, BOTR)} z={0.25} h={0.6} color="red" icon="📜" label="Tenant policy" sublabel="which tools, which creds" {...p('policy')} />
+              <IsoServer {...box(7, TOPR, 0.9, 0.9)} z={0.25} s={0.9} units={2} label="GitHub MCP × 3" sublabel="stateless replicas" {...p('s1')} />
+              <IsoServer {...box(7, MAIN, 0.9, 0.9)} z={0.25} s={0.9} units={2} label="CRM MCP × 2" {...p('s2')} />
+              <IsoServer {...box(7, BOTR, 0.9, 0.9)} z={0.25} s={0.9} units={2} label="Docs MCP × 2" {...p('s3')} />
+            </IsoScene>
+          )
+        }}
+      </FlowPlayer>
+    </div>
   )
 }

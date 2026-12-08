@@ -14,6 +14,7 @@ import {
   IsoScene,
   IsoServer,
   IsoText,
+  type IsoColor,
 } from '@/kit'
 import { loopCode } from './code'
 
@@ -136,5 +137,143 @@ export function MessagesStackScene() {
         ),
       )}
     </IsoScene>
+  )
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Shared layout helpers for the production scenes (screen units: u → right, v → down) */
+/* -------------------------------------------------------------------------- */
+const S3 = Math.sqrt(3)
+type P3 = [number, number, number]
+const cx = (u: number, v: number) => v + u / S3
+const cy = (u: number, v: number) => v - u / S3
+const pt = (u: number, v: number, z = 0.6): P3 => [cx(u, v), cy(u, v), z]
+const box = (u: number, v: number, w = 1, d = 1) => ({ x: cx(u, v) - w / 2, y: cy(u, v) - d / 2 })
+
+function Pads({ at }: { at: ([number, number] | [number, number, number])[] }) {
+  return (
+    <>
+      {at.map(([u, v, size = 1.7], i) => (
+        <IsoPlatform key={i} {...box(u, v, size, size)} w={size} d={size} />
+      ))}
+    </>
+  )
+}
+Pads.isoLayer = -1
+
+type PipeProps = { a: [number, number]; b: [number, number]; z?: number; z2?: number; color?: IsoColor; bidirectional?: boolean; active?: boolean; dim?: boolean; packets?: number }
+function Pipe({ a, b, z = 0.6, z2, ...rest }: PipeProps) {
+  return <IsoConnector from={pt(a[0], a[1], z)} to={pt(b[0], b[1], z2 ?? z)} {...rest} />
+}
+Pipe.isoLayer = -0.5
+
+/* -------------------------------------------------------------------------- */
+/*  4. Prompt caching: which part of the prefix is read, written, or missed    */
+/* -------------------------------------------------------------------------- */
+
+type CacheState = 'read' | 'write' | 'miss' | 'off'
+const SEGMENTS = ['tools', 'system', 'user 1', 'asst 1', 'results', 'asst 2', 'user 2']
+const CACHE_STEPS: { title: string; body: string; states: CacheState[]; marks: number[] }[] = [
+  {
+    title: 'Model call 1: nothing cached yet',
+    body: 'The first request writes the prefix to the cache (🟨 a cache write costs ~1.25× normal input). Order is fixed: tools → system → messages.',
+    states: ['write', 'write', 'write', 'off', 'off', 'off', 'off'],
+    marks: [1, 2],
+  },
+  {
+    title: 'Model call 2: the loop goes round',
+    body: 'Same tools, same system prompt, same first turn — byte for byte — so they are 🟩 cache reads (0.05× on Sonnet 5.5). Only the new assistant turn and tool results are written.',
+    states: ['read', 'read', 'read', 'write', 'write', 'off', 'off'],
+    marks: [1, 4],
+  },
+  {
+    title: 'Model call 3: still cheap',
+    body: 'Every step re-sends the whole history, but almost all of it is a cache read. This is why caching is the #1 cost lever for agents.',
+    states: ['read', 'read', 'read', 'read', 'read', 'write', 'write'],
+    marks: [1, 6],
+  },
+  {
+    title: 'The silent invalidator',
+    body: 'Someone put today’s date and time in the system prompt. It changes every request, so everything after it is a 🟥 miss — full price plus a fresh write — on every single call. Move volatile facts into the newest user turn.',
+    states: ['read', 'miss', 'miss', 'miss', 'miss', 'miss', 'miss'],
+    marks: [],
+  },
+]
+const CACHE_COLOR: Record<CacheState, IsoColor> = { read: 'green', write: 'yellow', miss: 'red', off: 'slate' }
+
+export function CachePrefixFlow() {
+  const W = 1.25
+  const GAP = 0.2
+  return (
+    <FlowPlayer title="🧊 Prompt caching, one model call at a time" steps={CACHE_STEPS.map((s) => ({ title: s.title, body: s.body, active: [] }))}>
+      {({ step }) => {
+        const cur = CACHE_STEPS[step]
+        return (
+          <IsoScene unit={44} maxHeight={300} label="The request prefix as a row of slabs coloured by cache status">
+            <IsoPlatform x={-0.4} y={-0.4} w={SEGMENTS.length * (W + GAP) + 0.6} d={2.8} color="paper" />
+            {SEGMENTS.map((name, i) => {
+              const st = cur.states[i]
+              const label = name
+              return (
+                <IsoBlock key={name} x={i * (W + GAP)} y={0} z={0.25} w={W} d={2} h={st === 'off' ? 0.12 : 0.4} color={CACHE_COLOR[st]} labelPos="none" topText={label} dim={st === 'off'} active={st === 'miss'} />
+              )
+            })}
+            {step === 3 && <IsoLabel x={1 * (W + GAP) + W / 2} y={-0.2} z={2.2} text="🕒 now() in the system prompt" variant="dark" />}
+            {cur.marks.map((m) => (
+              <IsoLabel key={m} x={m * (W + GAP) + W} y={0} z={0.9} text="📌 breakpoint" variant="dark" />
+            ))}
+          </IsoScene>
+        )
+      }}
+    </FlowPlayer>
+  )
+}
+
+/* -------------------------------------------------------------------------- */
+/*  5. Lazy tool loading with tool search                                      */
+/* -------------------------------------------------------------------------- */
+
+const LIB_COLS = 4
+const LIB_ROWS = 3
+const PICKED = [1, 6, 7] // library slots the search finds
+
+export function LazyToolsFlow() {
+  const fills = [1.9, 0.25, 0.25, 0.55, 0.55]
+  const fillColor: IsoColor[] = ['red', 'green', 'green', 'green', 'green']
+  const lib = { x: cx(10.4, 0.6) - 1.8, y: cy(10.4, 0.6) - 1.3 }
+  return (
+    <FlowPlayer
+      title="🔎 Lazy-loading tools: only pay for the tools you use"
+      steps={[
+        { title: 'Eager: every tool, every request', body: '5 MCP servers, 58 tools. All their names, descriptions and schemas are sent on every call — about 55K tokens before the user has said a word (Anthropic’s example). Similar tools also make the wrong pick more likely.', active: ['lib', 'ctx', 'load'] },
+        { title: 'Lazy: mark the long tail defer_loading', body: 'Claude starts with the tool-search tool plus a couple of hot tools. The context window is almost empty.', active: ['ctx', 'search'] },
+        { title: 'Claude searches when it needs something', body: '“refund customer order” → the server-side search matches 3 deferred tools in the library.', active: ['search', 'find', 'lib'] },
+        { title: 'Only those definitions are appended', body: 'About 3K tokens instead of 55K. They are appended after the cached prefix, so the cache survives.', active: ['ctx', 'load'] },
+        { title: 'Business as usual', body: 'Claude calls refund_payment; your loop executes it exactly like any other tool.', active: ['agent', 'ctx'] },
+      ]}
+    >
+      {({ step, isActive, isDim }) => (
+        <IsoScene unit={40} maxHeight={400} label="Agent, a context window, a tool search tool and a library of deferred tools">
+          <Pads at={[[0, 0], [3.8, 0, 2.0], [7.2, -2.6, 1.4]]} />
+          <IsoPlatform x={lib.x - 0.3} y={lib.y - 0.3} w={LIB_COLS * 0.95 + 0.5} d={LIB_ROWS * 0.95 + 0.5} />
+          <Pipe a={[0.7, 0]} b={[2.9, 0]} color="violet" bidirectional active={isActive('agent')} dim={isDim('agent') && isDim('ctx')} />
+          <Pipe a={[8.4, 0.6]} b={[4.7, 0.3]} z={0.5} color="orange" packets={3} active={isActive('load')} dim={isDim('load')} />
+          <Pipe a={[4.4, -0.8]} b={[6.6, -2.4]} z={0.8} z2={0.5} color="blue" bidirectional active={isActive('search')} dim={isDim('search')} />
+          <Pipe a={[7.7, -2.0]} b={[9.4, -0.6]} z={0.5} color="blue" active={isActive('find')} dim={isDim('find')} />
+          <IsoAgent {...box(0, 0, 1, 1)} z={0.25} label="Claude" active={isActive('agent')} dim={isDim('agent')} />
+          <IsoBlock {...box(3.8, 0, 1.5, 1.5)} z={0.25} w={1.5} d={1.5} h={2.1} color="blue" glass label="context window" sublabel={step === 0 ? '~55K tokens of tools' : step < 3 ? '~0.5K + hot tools' : '+ ~3K appended'} active={isActive('ctx')} dim={isDim('ctx')} />
+          <IsoBlock {...box(3.8, 0, 1.1, 1.1)} z={0.3} w={1.1} d={1.1} h={fills[step]} color={fillColor[step]} labelPos="none" />
+          <IsoBlock {...box(7.2, -2.6, 0.9, 0.9)} z={0.25} w={0.9} d={0.9} h={0.6} color="aqua" icon="🔎" label="tool search" sublabel="never deferred" active={isActive('search')} dim={isDim('search') && step !== 0} />
+          {Array.from({ length: LIB_COLS * LIB_ROWS }, (_, k) => {
+            const i = k % LIB_COLS
+            const j = Math.floor(k / LIB_COLS)
+            const picked = PICKED.includes(k)
+            const lit = step === 0 || (picked && step >= 2)
+            return <IsoBlock key={k} x={lib.x + i * 0.95} y={lib.y + j * 0.95} z={0.25} w={0.6} d={0.6} h={0.4} color={lit ? 'orange' : 'slate'} labelPos="none" active={lit} dim={!lit} />
+          })}
+          <IsoLabel x={lib.x + LIB_COLS * 0.95 + 0.4} y={lib.y + LIB_ROWS * 0.95 / 2} z={0.3} text="58 deferred tools" sub="5 MCP servers" />
+        </IsoScene>
+      )}
+    </FlowPlayer>
   )
 }

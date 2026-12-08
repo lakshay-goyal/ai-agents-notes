@@ -790,3 +790,368 @@ export async function runAgent(question: string, maxSteps = 8): Promise<string> 
 
 console.log(await runAgent("What time is it in Tokyo right now?"));
 `
+
+/* ───────────────────────── Step 10 — hardening for production (additions to agent.py / server.py) ───────────────────────── */
+
+export const hardenRetryDiff = `# agent.py - smarter retries (replaces _retryable and the delay line in ClaudeLLM.stream)
+ def _retryable(e: Exception) -> bool:
+     if isinstance(e, anthropic.APIConnectionError):     # network blip or timeout
+         return True
+-    return isinstance(e, anthropic.APIStatusError) and (e.status_code in (408, 409, 429) or e.status_code >= 500)
++    if not isinstance(e, anthropic.APIStatusError):
++        return False
++    if e.response.headers.get("x-should-retry") == "false":   # the API says: don't bother
++        return False
++    return e.status_code in (408, 409, 429) or e.status_code >= 500   # 529 = overloaded
++
++def _delay(e: Exception, attempt: int) -> float:
++    """Honour retry-after when the server sends it; otherwise backoff with FULL jitter."""
++    try:
++        return min(float(e.response.headers["retry-after"]), 60.0)
++    except (AttributeError, KeyError, ValueError):
++        return random.uniform(0, min(30.0, 2 ** attempt))
+ ...
+             except anthropic.APIError as e:
+                 if started or attempt == self.retries or not _retryable(e):
+                     raise
+-                delay = min(30.0, 2 ** attempt) + random.random()
++                delay = _delay(e, attempt)
++                if time.monotonic() + delay > deadline:           # retry budget: never sleep past the turn deadline
++                    raise
++                if getattr(e, "status_code", None) == 529 and attempt >= 1 and self.fallback_model:
++                    model = self.fallback_model                    # overloaded twice -> fail over (log it!)
+                 log.warning("%s - retry %d in %.1fs", type(e).__name__, attempt + 1, delay)
+                 time.sleep(delay)
+`
+
+export const cancelDiff = `# agent.py - deadlines and cancellation inside the loop
+-    def stream(self, user_text: str) -> Iterator[dict]:
++    def stream(self, user_text: str, cancel: threading.Event | None = None,
++               deadline_s: float = 300.0) -> Iterator[dict]:
+         """Run one user turn, yielding events: text, tool_call, tool_result, done."""
++        deadline = time.monotonic() + deadline_s
+         self.messages.append({"role": "user", "content": user_text})
+         schemas = [f.schema for f in self.tools.values()]
+         for step in range(1, self.max_steps + 1):
++            if cancel is not None and cancel.is_set():         # user hit "stop" or disconnected
++                yield self._done("Stopped.", step, status="cancelled"); return
++            if time.monotonic() > deadline:                     # whole-turn wall clock
++                yield self._done("I ran out of time on this one.", step, status="timeout"); return
+             t0, msg = time.perf_counter(), None
+-            for kind, value in self.llm.stream(self.system, self.messages, schemas):
++            gen = self.llm.stream(self.system, self.messages, schemas)
++            for kind, value in gen:
++                if cancel is not None and cancel.is_set():
++                    gen.close()        # exits the SDK's \`with\` block -> closes the HTTP stream
++                    yield self._done("Stopped.", step, status="cancelled"); return
+                 if kind == "text":
+                     yield {"type": "text", "text": value}
+`
+
+export const idempotencyCode = `# Tools with side effects get an idempotency key derived from the tool_use id.
+# If the loop is retried or resumed after a crash, the same call is NOT executed twice.
+def side_effect(fn):
+    fn.side_effects = True
+    return fn
+# NB: have @tool skip the idempotency_key parameter, so the model never sees or sets it.
+@tool
+@side_effect
+def refund_payment(order_id: str, amount_cents: int, idempotency_key: str = "") -> str:
+    """Refund part or all of an order. Irreversible: only after the user confirmed the amount.
+
+    Args:
+        order_id: e.g. "ord_8812".
+        amount_cents: Positive integer, at most the order total.
+    """
+    return payments.refund(order_id, amount_cents, idempotency_key=idempotency_key)  # Stripe & co. accept one
+
+class Agent:
+    ...
+    def _call_tool(self, call: Any) -> Any:
+        fn = self.tools.get(call.name)
+        if fn is None:
+            raise KeyError(f"Unknown tool {call.name!r}. Available: {sorted(self.tools)}")
+        if not getattr(fn, "side_effects", False):
+            return fn(**call.input)                       # read-only: just run it
+        key = f"{self.session_id}:{call.id}"              # tool_use ids are unique per call
+        if (done := self.ledger.get(key)) is not None:    # Redis / a DB table in production
+            return done                                   # already executed -> replay the result
+        out = fn(**call.input, idempotency_key=key)
+        self.ledger.set(key, out)
+        return out
+`
+
+export const clipCode = `def clip(text: str, limit: int = 8_000) -> str:
+    """Truncate a tool result WITHOUT hiding that we did - and say how to get more."""
+    if len(text) <= limit:
+        return text
+    head, tail = text[: limit * 3 // 4], text[-(limit // 4):]   # keep start AND end (errors live at the end)
+    cut = len(text) - len(head) - len(tail)
+    return (f"{head}\\n\\n[... {cut:,} characters omitted. Call again with offset={len(head)}"
+            f" to read more, or narrow your query ...]\\n\\n{tail}")
+
+# Better still: design tools that return small results in the first place.
+@tool
+def search_orders(customer_id: str, status: str = "any", limit: int = 10, offset: int = 0) -> str:
+    """Find a customer's orders, newest first. Returns at most \`limit\` compact rows.
+
+    Args:
+        customer_id: e.g. "cus_123".
+        status: "open", "shipped", "refunded" or "any".
+        limit: 1-50. Start small; page with offset if you need more.
+        offset: For paging through long result lists.
+    """
+    rows = db.orders(customer_id, status)[offset : offset + limit]
+    return json.dumps([{"id": r.id, "total": r.total, "status": r.status} for r in rows])  # ids, not blobs
+`
+
+export const contextMgmtCode = `# Long sessions: let the API manage the context window instead of deleting messages yourself.
+with self.client.beta.messages.stream(
+    model=self.model, max_tokens=self.max_tokens,
+    system=SYSTEM_BLOCKS, tools=tools, messages=messages,
+    betas=["compact-2026-01-12"],
+    # Near the limit (default trigger ~150K input tokens) older turns are summarised
+    # server-side into a compaction block. We already append msg.content whole, so it is kept.
+    context_management={"edits": [{"type": "compact_20260112"}]},
+) as stream:
+    ...
+
+# Alternative: no summary, just clear stale tool results (old web pages, file dumps):
+#   betas=["context-management-2025-06-27"],
+#   context_management={"edits": [{"type": "clear_tool_uses_20250919"}]},
+#
+# Rule for both: keep YOUR transcript append-only. On current models thinking blocks are
+# bound to the exact conversation; editing or deleting earlier turns can get the request rejected.
+`
+
+export const cachingCode = `# Render order is tools -> system -> messages. Freeze the front, let only the tail change.
+TOOL_SCHEMAS = sorted((f.schema for f in TOOLS.values()), key=lambda s: s["name"])  # stable order
+
+SYSTEM_BLOCKS = [{
+    "type": "text",
+    "text": SYSTEM,                       # static: NO timestamps, user names or request ids in here
+    "cache_control": {"type": "ephemeral"},   # breakpoint 1 -> caches tools + system
+}]
+
+with self.client.messages.stream(
+    model=self.model, max_tokens=self.max_tokens,
+    system=SYSTEM_BLOCKS, tools=TOOL_SCHEMAS, messages=messages,
+    cache_control={"type": "ephemeral"},      # automatic breakpoint -> caches the conversation tail
+) as stream:
+    ...
+
+# Per-request facts go in the NEW user turn, after everything cached:
+#   {"role": "user", "content": f"<context>today={date.today()} plan={user.plan}</context>\\n{question}"}
+# Check it works: from the 2nd model call on, usage.cache_read_input_tokens should be > 0.
+`
+
+export const lazyToolsCode = `# 58 tools from 5 MCP servers cost ~55K tokens per request if loaded up front
+# (Anthropic's example). Defer them: Claude sees the search tool + a few hot tools,
+# and loads the 3-5 definitions it actually needs, when it needs them.
+tools = [
+    {"type": "tool_search_tool_bm25_20251119", "name": "tool_search_tool_bm25"},  # never deferred
+    calculate.schema,                     # hot tools stay loaded
+    current_time.schema,
+    *[{**schema, "defer_loading": True}   # the long tail: discoverable, not loaded
+      for schema in CRM_TOOLS + BILLING_TOOLS + GITHUB_TOOLS + JIRA_TOOLS],
+]
+response = client.messages.create(model=MODEL, max_tokens=16000, tools=tools, messages=messages)
+# The search runs server-side (a tool_search_tool_result block shows what was found).
+# Discovered definitions are APPENDED, so the cached prefix survives. Your tool_use /
+# tool_result loop is unchanged - you still execute the deferred tools yourself.
+`
+
+export const persistCode = `import json, sqlite3, time
+
+class SessionStore:
+    """Durable conversation state: survives restarts, deploys and crashes."""
+    def __init__(self, path: str = "sessions.db"):
+        self.db = sqlite3.connect(path, check_same_thread=False)
+        self.db.execute("CREATE TABLE IF NOT EXISTS sessions "
+                        "(id TEXT PRIMARY KEY, messages TEXT NOT NULL, updated REAL NOT NULL)")
+
+    def load(self, sid: str) -> list[dict]:
+        row = self.db.execute("SELECT messages FROM sessions WHERE id = ?", (sid,)).fetchone()
+        return json.loads(row[0]) if row else []
+
+    def save(self, sid: str, messages: list[dict]) -> None:
+        # SDK blocks are Pydantic models -> plain dicts (thinking signatures included)
+        plain = [{"role": m["role"], "content": m["content"] if isinstance(m["content"], str) else
+                  [b if isinstance(b, dict) else b.model_dump(exclude_none=True) for b in m["content"]]}
+                 for m in messages]
+        with self.db:                                   # one atomic write per checkpoint
+            self.db.execute("INSERT OR REPLACE INTO sessions VALUES (?, ?, ?)",
+                            (sid, json.dumps(plain), time.time()))
+
+
+def repair(messages: list[dict]) -> list[dict]:
+    """After a crash the last assistant turn may hold tool_use blocks with no results.
+    Answer them (append-only!) so the next request is valid."""
+    last = messages[-1] if messages else None
+    if last and last["role"] == "assistant" and not isinstance(last["content"], str):
+        pending = [b for b in last["content"] if b.get("type") == "tool_use"]
+        if pending:
+            messages.append({"role": "user", "content": [
+                {"type": "tool_result", "tool_use_id": b["id"], "is_error": True,
+                 "content": "Interrupted by a restart before this ran. Re-run it if still needed."}
+                for b in pending]})
+    return messages
+# In Agent.stream, call self.on_checkpoint(self.messages) after every append -> STORE.save(...)
+`
+
+export const loggingCode = `import contextvars, json, logging, re
+
+trace_id = contextvars.ContextVar("trace_id", default="-")    # set once per HTTP request
+
+class JsonFormatter(logging.Formatter):
+    SECRETS = re.compile(r"sk-ant-[\\w-]+|\\b(?:\\d[ -]?){13,19}\\b")   # API keys, card-like numbers
+    def format(self, record: logging.LogRecord) -> str:
+        doc = {"ts": record.created, "level": record.levelname, "event": record.getMessage(),
+               "trace_id": trace_id.get(), **getattr(record, "fields", {})}
+        return self.SECRETS.sub("[REDACTED]", json.dumps(doc, default=str))
+
+handler = logging.StreamHandler()
+handler.setFormatter(JsonFormatter())
+logging.getLogger("agent").addHandler(handler)
+
+# inside the loop, once per model call:
+log.info("llm_call", extra={"fields": {
+    "session": self.session_id, "step": step, "model": self.model, "stop": msg.stop_reason,
+    "ms": ms, "in": msg.usage.input_tokens, "out": msg.usage.output_tokens,
+    "cache_read": msg.usage.cache_read_input_tokens or 0, "cost_usd": round(cost, 6),
+    "request_id": getattr(msg, "_request_id", None),   # quote this when you contact Anthropic support
+}})
+# Log tool NAMES, durations and error flags freely; log tool inputs/outputs only
+# after redaction, or behind a debug flag - they are where PII lives.
+`
+
+export const serverHardenCode = `"""server.py (hardened) - auth, rate limits, input limits, session locks, durable state, cancellation."""
+import hashlib, json, threading, time
+from collections import defaultdict
+
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
+from starlette.concurrency import iterate_in_threadpool
+
+from agent import Agent
+from store import STORE, repair
+from settings import settings
+
+app = FastAPI(title="from-scratch agent")
+
+
+def current_user(authorization: str = Header(...)) -> str:
+    token = authorization.removeprefix("Bearer ").strip()
+    user = settings.api_key_hashes.get(hashlib.sha256(token.encode()).hexdigest())  # store hashes, not keys
+    if user is None:
+        raise HTTPException(401, "invalid or missing token")
+    return user
+
+
+class TokenBucket:
+    """Per-user rate limit. One process only - use Redis when you run several replicas."""
+    def __init__(self, per_minute: int, burst: int):
+        self.rate, self.burst, self.state = per_minute / 60, burst, {}
+
+    def allow(self, key: str) -> bool:
+        now = time.monotonic()
+        tokens, last = self.state.get(key, (self.burst, now))
+        tokens = min(self.burst, tokens + (now - last) * self.rate)
+        self.state[key] = (tokens - 1 if tokens >= 1 else tokens, now)
+        return tokens >= 1
+
+
+LIMITER = TokenBucket(per_minute=20, burst=5)
+LOCKS: dict[str, threading.Lock] = defaultdict(threading.Lock)
+
+
+class ChatRequest(BaseModel):
+    session_id: str = Field(pattern=r"^[\\w-]{8,64}$")
+    message: str = Field(min_length=1, max_length=8_000)    # input size caps cost, too
+
+
+@app.post("/chat")
+async def chat(req: ChatRequest, request: Request, user: str = Depends(current_user)):
+    if not LIMITER.allow(user):
+        raise HTTPException(429, "Too many requests", headers={"Retry-After": "10"})
+    if STORE.spend_today(user) >= settings.daily_budget_usd:   # a tiny spend table next to sessions
+        raise HTTPException(402, "Daily budget reached")
+    sid = f"{user}:{req.session_id}"                 # namespaced: users can't read each other's sessions
+    lock = LOCKS[sid]
+    if not lock.acquire(blocking=False):             # one turn at a time per session
+        raise HTTPException(409, "A reply is already in progress for this session")
+
+    agent = Agent(session_id=sid, messages=repair(STORE.load(sid)))
+    cancel = threading.Event()
+
+    async def events():
+        try:
+            async for ev in iterate_in_threadpool(agent.stream(req.message, cancel=cancel)):
+                if await request.is_disconnected():
+                    break                            # nobody is listening: stop spending tokens
+                yield f"event: {ev['type']}\\ndata: {json.dumps(ev, default=str)}\\n\\n"
+        finally:
+            cancel.set()
+            STORE.save(sid, agent.messages)          # checkpoint, even after errors or disconnects
+            STORE.add_spend(user, agent.usage.cost)
+            lock.release()
+
+    return StreamingResponse(events(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+`
+
+export const settingsCode = `# settings.py - one typed place for configuration. pip install pydantic-settings
+from pydantic import SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    anthropic_api_key: SecretStr                  # read from ANTHROPIC_API_KEY; prints as '**********'
+    model: str = "claude-sonnet-5-5"
+    fallback_model: str = "claude-haiku-5-5"
+    max_steps: int = 8
+    tool_timeout_s: float = 20.0
+    turn_deadline_s: float = 300.0
+    daily_budget_usd: float = 5.0
+    api_key_hashes: dict[str, str] = {}           # sha256(token) -> user id, from your secret store
+
+settings = Settings()   # fails fast at startup if something required is missing
+`
+
+export const strictToolDiff = `# the @tool decorator - ask the API to guarantee schema-valid inputs
+     fn.schema = {"name": fn.__name__, "description": summary.strip(),
+-                 "input_schema": {"type": "object", "properties": props, "required": required}}
++                 "strict": True,
++                 "input_schema": {"type": "object", "properties": props, "required": required,
++                                  "additionalProperties": False}}
+`
+
+export const smokeEvalCode = `"""test_smoke_live.py - a handful of REAL model calls, run in CI on every PR (costs cents)."""
+import os
+
+import pytest
+
+from agent import Agent, Tracer
+
+pytestmark = pytest.mark.skipif(not os.getenv("ANTHROPIC_API_KEY"), reason="needs a real API key")
+
+CASES = [  # (prompt, check(answer, tool_calls))
+    ("What is 18% of 86.40?", lambda a, calls: "15.55" in a),
+    ("What time is it in Tokyo?", lambda a, calls: any(c["name"] == "current_time" for c in calls)),
+    ("Remember that I prefer metric units.", lambda a, calls: any(c["name"] == "remember" for c in calls)),
+    ("What's 123 * 456? Don't use tools.", lambda a, calls: "56088" in a.replace(",", "")),
+]
+
+
+@pytest.mark.parametrize("prompt,check", CASES)
+def test_smoke(prompt, check, tmp_path):
+    agent = Agent(tracer=Tracer(tmp_path / "trace.jsonl"), max_steps=6)
+    events = list(agent.stream(prompt))
+    done = events[-1]
+    calls = [e for e in events if e["type"] == "tool_call"]
+    assert check(done["answer"], calls), done["answer"]
+    assert done["steps"] <= 4                     # behaviour regression: no wandering
+    assert done["cost_usd"] < 0.05                # cost regression guard
+`

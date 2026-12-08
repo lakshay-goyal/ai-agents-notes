@@ -184,3 +184,80 @@ export function SandboxScene() {
     </IsoScene>
   )
 }
+
+/* ------------------------------ 5. Deterministic first: replay, verify, fall back (FlowPlayer) ------------------------------ */
+export function ReplayFlow() {
+  return (
+    <FlowPlayer
+      title="📼 Replay first, agent second"
+      steps={[
+        {
+          title: '1 · Look up',
+          body: 'A task arrives. The harness builds a cache key from the task template, the start URL and the app version, and checks for a recorded script.',
+          active: ['task', 'harness', 'cache'],
+        },
+        {
+          title: '2 · Replay',
+          body: 'Cache hit: a plain Playwright script clicks through by role and name. No model calls, seconds instead of minutes, almost free.',
+          active: ['harness', 'script', 'browser'],
+        },
+        {
+          title: '3 · Verify',
+          body: 'Code checks the end state (the file exists, the row changed, the confirmation number is on screen). A replay that “ran” is not the same as one that worked.',
+          active: ['browser', 'verify'],
+        },
+        {
+          title: '4 · Drift → agent',
+          body: 'A step fails or the page looks different (a redesign, a new pop-up). The computer-use agent takes over from the current screen, told which step broke.',
+          active: ['harness', 'agent', 'browser'],
+        },
+        {
+          title: '5 · Learn',
+          body: 'A verified agent run is distilled into a new script and saved, after review, so the next run of this task is cheap again.',
+          active: ['agent', 'cache', 'verify'],
+        },
+      ]}
+    >
+      {({ isActive, isDim }) => (
+        <IsoScene unit={U} maxHeight={430} label="A task goes to a harness that either replays a cached script or falls back to a computer-use agent; both drive a sandboxed browser whose end state is verified">
+          <Pads at={[[0, 0, 1.5], [4.4, 0], [4.4, -3.8, 1.5], [9.2, -2.2, 1.5], [9.2, 2.6, 1.7], [13.8, 0], [18.2, 0, 1.5]]} />
+          <Pipe a={[0.7, 0]} b={[3.6, 0]} color="slate" active={isActive('task')} dim={isDim('task')} />
+          <Pipe a={[4.4, -0.8]} b={[4.4, -3.2]} z={0.9} z2={0.5} color="aqua" bidirectional active={isActive('cache')} dim={isDim('cache')} />
+          <Pipe a={[5.2, -0.4]} b={[8.5, -2.0]} color="green" active={isActive('script')} dim={isDim('script')} />
+          <Pipe a={[5.2, 0.4]} b={[8.4, 2.4]} color="violet" active={isActive('agent')} dim={isDim('agent')} />
+          <Pipe a={[9.9, -2.0]} b={[13.1, -0.4]} color="green" active={isActive('script')} dim={isDim('script')} />
+          <Pipe a={[10.0, 2.4]} b={[13.1, 0.4]} color="violet" bidirectional active={isActive('agent')} dim={isDim('agent')} />
+          <Pipe a={[14.6, 0]} b={[17.5, 0]} color="orange" active={isActive('verify')} dim={isDim('verify')} />
+          <Pipe a={[8.6, 3.2]} b={[3.8, -3.6]} z={0.3} via={[[3.0, 3.2]]} color="aqua" dashed active={isActive('agent') && isActive('cache')} dim={isDim('cache')} />
+          <IsoBlock {...box(0, 0, 0.8, 0.8)} z={0.25} w={0.8} d={0.8} h={0.5} color="slate" icon="📥" label="task" sublabel="“invoice for {month}”" active={isActive('task')} dim={isDim('task')} />
+          <Bot u={4.4} v={0} s={1.05} label="harness" sublabel="router + watchdog" active={isActive('harness')} dim={isDim('harness')} />
+          <IsoDatabase {...lab(4.4, -3.8)} z={0.25} s={0.7} label="script cache" sublabel="key: template · URL · version" active={isActive('cache')} dim={isDim('cache')} />
+          <IsoBlock {...box(9.2, -2.2, 0.9, 0.9)} z={0.25} w={0.9} d={0.9} h={0.55} color="green" icon="📜" label="replay script" sublabel="Playwright · 0 model calls" active={isActive('script')} dim={isDim('script')} />
+          <IsoOrb {...lab(9.2, 2.6)} z={0.9} r={0.55} icon="🧠" label="computer-use agent" sublabel="only on a miss or drift" active={isActive('agent')} dim={isDim('agent')} />
+          <IsoBlock {...box(13.8, 0, 1.2, 0.25)} z={0.25} w={1.2} d={0.25} h={0.95} color="blue" icon="🌐" label="sandbox browser" active={isActive('browser')} dim={isDim('browser')} />
+          <IsoBlock {...box(18.2, 0, 0.8, 0.8)} z={0.25} w={0.8} d={0.8} h={0.5} color="orange" icon="✅" label="verifier" sublabel="checks end state" active={isActive('verify')} dim={isDim('verify')} />
+        </IsoScene>
+      )}
+    </FlowPlayer>
+  )
+}
+
+/* ------------------------------ 6. Secrets: placeholders in, real values only at the last hop ------------------------------ */
+export function SecretsScene() {
+  return (
+    <IsoScene unit={U} maxHeight={420} label="The model only sees a placeholder; the harness fetches the real secret from a vault and types it into the sandboxed browser; a human can take over for two-factor codes">
+      <IsoPlatform {...box(8.2, 0, 3.4, 3.4)} w={3.4} d={3.4} color="#e7eefb" />
+      <Pads at={[[0, 0], [0, -3.8, 1.5], [-4.2, 0, 1.4], [0, 3.8, 1.5]]} />
+      <Pipe a={[0, -0.8]} b={[0, -3.0]} z={1.0} z2={0.9} color="violet" bidirectional />
+      <Pipe a={[-3.5, 0]} b={[-0.8, 0]} z={0.5} color="yellow" dashed />
+      <Pipe a={[0.8, 0]} b={[7.4, 0]} color="orange" />
+      <Pipe a={[0.6, 3.6]} b={[7.6, 0.8]} z={0.5} color="pink" dashed bidirectional />
+      <IsoCloud {...lab(0, -3.8)} z={1.3} s={0.8} icon="🧠" label="model" sublabel="types “{{x_billing_pass}}”" />
+      <Bot u={0} v={0} s={1.05} label="harness" sublabel="swaps placeholder → value" />
+      <IsoDatabase {...lab(-4.2, 0)} z={0.25} s={0.7} icon="🔑" label="vault" sublabel="secret pinned to one host" />
+      <IsoPerson {...box(0, 3.8, 0.6, 0.6)} z={0.25} label="human" sublabel="live view · 2FA / CAPTCHA" />
+      <IsoBlock {...box(8.2, 0, 1.2, 0.25)} z={0.25} w={1.2} d={0.25} h={0.95} color="blue" icon="🌐" label="sandbox browser" sublabel="masked password field" />
+      <IsoLabel {...lab(10.2, -2.0)} z={0.3} text="🔒 no secret in prompts, logs or screenshots" variant="dark" />
+    </IsoScene>
+  )
+}

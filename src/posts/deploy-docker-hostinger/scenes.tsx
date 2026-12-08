@@ -216,3 +216,76 @@ export function RolloutPlayer() {
     </FlowPlayer>
   )
 }
+
+/* -------------------------------------------------------------------------- */
+/*  6. Defence in depth: every lock between the internet and your data        */
+/* -------------------------------------------------------------------------- */
+
+const defenceSteps = [
+  {
+    title: 'Six locks between a bot and your database',
+    body: 'Within minutes of getting a public IP, your VPS is scanned by bots looking for open databases, weak SSH passwords and unpatched software. No single lock is perfect, so we stack several. An attacker has to beat ALL of them.',
+    active: [],
+  },
+  {
+    title: '1 · Hostinger network firewall (outside the VM)',
+    body: 'Drops everything except 22/80/443 before a packet even reaches your server. Docker can’t punch holes in it, because it isn’t on your server at all.',
+    active: ['bot', 'hfw'],
+  },
+  {
+    title: '2 · The host: ufw, DOCKER-USER, fail2ban, key-only SSH',
+    body: 'Inside the VM: ufw for the host’s own ports, DOCKER-USER rules for container ports (which skip ufw), fail2ban to ban brute-forcers, SSH that only accepts keys and never root. unattended-upgrades patches it all nightly.',
+    active: ['host'],
+  },
+  {
+    title: '3 · The reverse proxy: TLS, rate limits, auth',
+    body: 'Caddy/nginx is the only container with public ports. It terminates HTTPS, caps request sizes and rate-limits the expensive /chat endpoint, so one script can’t run up a $3,000 LLM bill overnight.',
+    active: ['proxy'],
+  },
+  {
+    title: '4 · The container: small, read-only, unprivileged',
+    body: 'A pinned, scanned, slim image; non-root user; read-only root filesystem; all Linux capabilities dropped; memory/CPU/PID limits. If a prompt injection gets code running, it lands in a padded cell.',
+    active: ['api'],
+  },
+  {
+    title: '5 · The private network: data never touches the internet',
+    body: 'Postgres and Redis publish no ports and sit on an internal Docker network with no route out. Secrets arrive at runtime as files, never inside the image.',
+    active: ['api', 'db'],
+  },
+  {
+    title: '6 · Off-site backups: the lock that works after the others fail',
+    body: 'If the box is wiped, ransomed or simply dies, an encrypted copy lives somewhere else, and a monthly restore drill proves you can get it back.',
+    active: ['db', 'backup'],
+  },
+]
+
+export function DefenceInDepth() {
+  const Y = 0.3 // the "traffic lane" (y of object centres)
+  return (
+    <FlowPlayer title="🏰 Defence in depth — follow an attacker inward" steps={defenceSteps}>
+      {({ isActive, isDim }) => (
+        <IsoScene unit={44} maxHeight={440} label="Concentric layers of defence on a VPS: provider firewall, host firewall, reverse proxy, hardened container, private network, off-site backups.">
+          {/* the internet side */}
+          <IsoPerson x={0} y={Y} z={0} color="red" label="🤖 bots" sublabel="scans · brute force" active={isActive('bot')} dim={isDim('bot')} />
+          <IsoBlock x={2.2} y={-1.7} z={0} w={0.16} d={4.2} h={1.5} glass color="red" labelPos="none" active={isActive('hfw')} dim={isDim('hfw')} />
+          <IsoLabel x={2.3} y={-1.7} z={1.7} text="① Hostinger firewall" sub="outside the VM" color={isActive('hfw') ? 'red' : undefined} />
+
+          {/* the VPS */}
+          <IsoPlatform x={3.4} y={-1.8} w={10.4} d={4.4} color="#e6effa" />
+          <IsoBlock x={4.2} y={-1.6} z={0.25} w={0.16} d={4} h={1.3} glass color="orange" labelPos="none" active={isActive('host')} dim={isDim('host')} />
+          <IsoLabel x={4.3} y={2.4} z={0.25} dy={20} text="② ufw · fail2ban · SSH keys" sub="DOCKER-USER · auto-updates" color={isActive('host') ? 'orange' : undefined} />
+          <IsoBlock x={6} y={Y - 0.55} z={0.25} w={1.1} d={1.1} h={1.1} color="green" label="③ proxy" sublabel="TLS · rate limit · auth" labelPos="top" active={isActive('proxy')} dim={isDim('proxy')} />
+          <IsoBlock x={9} y={Y - 0.55} z={0.25} w={1.1} d={1.1} h={1.0} color="violet" icon="🤖" label="④ api" sublabel="non-root · read-only" active={isActive('api')} dim={isDim('api')} />
+          <IsoDatabase x={12.3} y={Y} z={0.25} s={0.9} color="aqua" label="⑤ postgres" sublabel="internal network" labelPos="top" active={isActive('db')} dim={isDim('db')} />
+          <IsoCloud x={16} y={-2.6} z={2.2} icon="🪣" label="⑥ off-site backups" sublabel="restic → B2 / S3 / R2" active={isActive('backup')} dim={isDim('backup')} />
+
+          {/* traffic */}
+          <IsoConnector from={[0.4, Y, 0.6]} to={[6, Y, 0.6]} color="red" active={isActive('bot') || isActive('hfw') || isActive('host')} dim={isDim('bot') && isDim('hfw') && isDim('host')} packets={3} />
+          <IsoConnector from={[7.1, Y, 0.7]} to={[9, Y, 0.7]} color="green" active={isActive('proxy') || isActive('api')} dim={isDim('proxy') && isDim('api')} />
+          <IsoConnector from={[10.1, Y, 0.6]} to={[11.8, Y, 0.6]} color="aqua" bidirectional active={isActive('db')} dim={isDim('db')} />
+          <IsoConnector from={[12.6, Y, 1.0]} to={[15.6, -2.4, 2.0]} color="slate" dashed active={isActive('backup')} dim={isDim('backup')} />
+        </IsoScene>
+      )}
+    </FlowPlayer>
+  )
+}

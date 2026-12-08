@@ -283,3 +283,37 @@ export function ContextIsolationScene() {
     </IsoScene>
   )
 }
+
+/* ------------------------------ Failure containment & budgets (FlowPlayer) ------------------------------ */
+export function FailureContainmentFlow() {
+  const vs = [-3.6, 0, 3.6]
+  const names = ['india', 'norway', 'us']
+  return (
+    <FlowPlayer
+      title="🧯 Budgets flow down, failures stay contained"
+      steps={[
+        { title: 'Budgets flow down', body: 'The lead keeps ~30% of its budget for synthesis and splits the rest. Each child gets fewer tokens, an earlier deadline and one less level of delegation depth — so no child can outlive or out-spend its parent.', active: ['lead', 'p0', 'p1', 'p2', 'budget'] },
+        { title: 'Workers run in parallel, but capped', body: 'A semaphore allows at most N concurrent workers. Every agent shares the same organisation-wide rate limits, so unbounded fan-out just turns into 429s.', active: ['w0', 'w1', 'w2', 'p0', 'p1', 'p2'] },
+        { title: 'One worker fails', body: 'The US worker hits its deadline. Instead of raising (and sinking the whole run), delegate() returns a Finding with status "failed" and the reason.', active: ['w2', 'p2'] },
+        { title: 'Contained, not propagated', body: '2 of 3 succeeded — above the 60% quorum — so the lead synthesises and lists the gap explicitly (“US state rebates not verified”). Below quorum, it would re-plan once or tell the user.', active: ['lead', 'w0', 'w1', 'p0', 'p1'] },
+        { title: 'Verify before answering', body: 'An independent verifier checks that every claim maps to a source. In the MAST study, adding a verification step was the single most effective fix.', active: ['lead', 'verify', 'pv'] },
+      ]}
+    >
+      {({ step, isActive, isDim }) => (
+        <IsoScene unit={U} maxHeight={420} label="A lead agent passing budgets to three workers, one of which fails, plus a verifier">
+          <Pads at={[[0, 0], [4.6, -3.6], [4.6, 0], [4.6, 3.6], [0, 3.8, 1.4]]} />
+          {vs.map((v, i) => (
+            <Pipe key={i} a={[0.8, 0]} b={[3.8, v]} z={0.7} color={i === 2 && step >= 2 ? 'red' : 'violet'} bidirectional dim={isDim(`p${i}`)} active={isActive(`p${i}`)} />
+          ))}
+          <Pipe a={[0, 0.8]} b={[0, 3.2]} z={0.5} color="green" bidirectional dim={isDim('pv')} active={isActive('pv')} />
+          {step === 0 && <IsoLabel {...lab(-0.6, -2.6)} z={0.6} text="each child: budget × 0.7 ÷ 3" sub="deadline −15 s · depth −1" variant="dark" />}
+          <Bot u={0} v={0} s={1.2} label="lead" sublabel={step >= 3 ? 'synthesise + list gaps' : 'reserve 30%'} active={isActive('lead')} dim={isDim('lead')} />
+          {vs.map((v, i) => (
+            <Bot key={i} u={4.6} v={v} s={0.85} color={i === 2 && step >= 2 ? 'red' : 'aqua'} label={`worker · ${names[i]}`} sublabel={i === 2 && step >= 2 ? 'status: failed (timeout)' : step >= 1 ? 'status: complete' : undefined} active={isActive(`w${i}`)} dim={isDim(`w${i}`)} />
+          ))}
+          <IsoBlock {...box(0, 3.8, 0.9, 0.9)} z={0.25} w={0.9} d={0.9} h={0.6} color="green" icon="🔗" label="citation verifier" active={isActive('verify')} dim={isDim('verify')} />
+        </IsoScene>
+      )}
+    </FlowPlayer>
+  )
+}

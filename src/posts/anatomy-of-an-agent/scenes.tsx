@@ -156,3 +156,59 @@ export function LoopFlow() {
     </FlowPlayer>
   )
 }
+
+/** The production loop: the same loop as LoopFlow, plus budgets, approvals, idempotent tools and checkpoints. */
+export function HardenedLoopFlow() {
+  const steps = [
+    {
+      title: '1 · Call the model (with retries)',
+      body: 'The harness assembles context and calls the model. Transient API failures (429/5xx) are retried with backoff here — the model never sees them.',
+      active: ['hub', 'model', 'c-model'],
+    },
+    {
+      title: '2 · Charge the budget — before and after',
+      body: 'Every response’s usage is added to the run’s meter: steps, tokens, dollars, wall-clock time. Over budget → stop gracefully with a summary of progress.',
+      active: ['hub', 'budget', 'c-budget'],
+    },
+    {
+      title: '3 · Policy gate on every tool call',
+      body: 'Read-only calls pass. Risky ones (refunds, deletes, outbound email) pause the run and ask a human — the run is parked, not blocked in memory.',
+      active: ['hub', 'human', 'c-human'],
+    },
+    {
+      title: '4 · Execute tools safely',
+      body: 'Validate arguments against the schema, run with a timeout and an idempotency key, cap the result size. Errors go back to the model as observations.',
+      active: ['hub', 'tools', 'c-tools'],
+    },
+    {
+      title: '5 · Checkpoint after every step',
+      body: 'Persist messages + run state. If the process crashes, a new worker resumes from the last checkpoint instead of starting over (or repeating side effects).',
+      active: ['hub', 'db', 'c-db'],
+    },
+    {
+      title: '6 · Decide: continue, finish, or escalate',
+      body: 'No tool call + verified result → done. Same call repeated / no progress → nudge or re-plan. Budget gone or still stuck → hand off to a human with the trace.',
+      active: ['hub', 'model', 'budget', 'human', 'db', 'tools'],
+    },
+  ]
+  return (
+    <FlowPlayer title="🏗️ The production loop: same heartbeat, more safety rails" steps={steps}>
+      {({ isActive, isDim }) => (
+        <IsoScene unit={38} maxHeight={430} label="A harness in the centre connected to the model, a budget meter, a human approver, tools and a checkpoint store">
+          <IsoPlatform x={-0.8} y={-0.8} w={12.4} d={12.4} />
+          <IsoConnector from={[4.6, 4.6, 0.9]} to={[2.2, 2.2, 1.1]} color="violet" bidirectional active={isActive('c-model')} dim={isDim('c-model')} />
+          <IsoConnector from={[4.5, 5.6, 0.7]} to={[1.6, 7.6, 0.6]} color="orange" active={isActive('c-budget')} dim={isDim('c-budget')} />
+          <IsoConnector from={[5.9, 5.3, 0.7]} to={[9.9, 4.6, 0.7]} color="red" bidirectional active={isActive('c-human')} dim={isDim('c-human')} />
+          <IsoConnector from={[5.6, 4.4, 0.7]} to={[7.6, 1.4, 0.6]} color="blue" bidirectional active={isActive('c-tools')} dim={isDim('c-tools')} />
+          <IsoConnector from={[5.2, 5.9, 0.6]} to={[5.2, 9.6, 0.6]} color="aqua" active={isActive('c-db')} dim={isDim('c-db')} />
+          <IsoCylinder x={5.2} y={5.2} z={0.25} r={0.9} h={0.55} color="violet" icon="🔁" label="Harness" sublabel="your loop code" rings={1} active={isActive('hub')} dim={isDim('hub')} />
+          <IsoOrb x={1.6} y={1.6} z={1.0} r={0.65} icon="🧠" label="Model" labelPos="top" active={isActive('model')} dim={isDim('model')} />
+          <IsoBlock x={0.6} y={7.2} z={0.25} w={1.2} d={1} h={0.8} color="orange" icon="⏱️" label="Budget meter" sublabel="steps · tokens · $ · time" active={isActive('budget')} dim={isDim('budget')} />
+          <IsoBlock x={7.4} y={0.2} z={0.25} w={1.2} d={1.2} h={0.6} color="blue" icon="🛠️" label="Tools" sublabel="validated · idempotent" active={isActive('tools')} dim={isDim('tools')} />
+          <IsoPerson x={10.4} y={4.4} z={0.25} label="Human approver" sublabel="for risky actions" active={isActive('human')} dim={isDim('human')} />
+          <IsoDatabase x={5.2} y={10.2} z={0.25} label="Checkpoint store" sublabel="resume after crash" active={isActive('db')} dim={isDim('db')} />
+        </IsoScene>
+      )}
+    </FlowPlayer>
+  )
+}

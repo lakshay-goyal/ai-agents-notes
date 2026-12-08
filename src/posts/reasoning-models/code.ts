@@ -250,3 +250,107 @@ def sweep(cases: list[dict], efforts=("low", "medium", "high", "xhigh")):
               f"avg cost \${statistics.mean(r['cost'] for r in rows):.4f} | "
               f"avg output {statistics.mean(r['out_tokens'] for r in rows):,.0f} tokens")
 `
+
+export const STREAM_THINKING_PY = `"""stream_thinking.py - show progress while the model thinks, then stream the answer."""
+import anthropic
+
+client = anthropic.Anthropic()
+
+with client.messages.stream(
+    model="claude-opus-5-5",
+    max_tokens=64000,                                   # streaming → room for long thinking
+    thinking={"type": "adaptive", "display": "summarized"},   # default is "omitted" (empty text)
+    output_config={"effort": "high"},
+    messages=[{"role": "user", "content": "Plan a zero-downtime Postgres 15 → 17 upgrade."}],
+) as stream:
+    phase = None
+    for event in stream:
+        if event.type == "content_block_start":
+            phase = event.content_block.type            # "thinking" | "text" | "tool_use"
+            if phase == "thinking":
+                ui.show_spinner("Thinking…")              # never leave the user staring at nothing
+        elif event.type == "content_block_delta":
+            if event.delta.type == "thinking_delta":
+                ui.append_to_thinking_panel(event.delta.thinking)   # collapsible, secondary
+            elif event.delta.type == "text_delta":
+                ui.hide_spinner()
+                ui.append_answer(event.delta.text)      # the part users actually read
+            # "signature_delta" arrives at the end of a thinking block: nothing to show,
+            # but the final message keeps it, and you must send it back unchanged.
+
+    final = stream.get_final_message()                  # full content incl. signatures
+    log_usage(route="upgrade-planner", usage=final.usage)   # output_tokens includes thinking`
+
+export const BUDGET_GUARD_PY = `"""budget_guard.py - three layers of protection against a runaway thinking agent."""
+import anthropic
+
+client = anthropic.Anthropic()
+MAX_STEPS = 25
+TASK_BUDGET = 120_000          # tokens the MODEL can see counting down (min 20,000)
+HARD_OUTPUT_CAP = 200_000      # tokens YOUR code will pay for, no matter what
+
+def run(task: str, tools: list) -> str:
+    messages = [{"role": "user", "content": task}]
+    spent = 0
+    for step in range(MAX_STEPS):                                   # layer 1: step cap
+        with client.beta.messages.stream(
+            model="claude-opus-5-5",
+            max_tokens=64000,                                       # per-call ceiling
+            betas=["task-budgets-2026-03-13"],
+            output_config={
+                "effort": "high",
+                "task_budget": {"type": "tokens", "total": TASK_BUDGET},  # layer 2: model paces itself
+            },
+            tools=tools,
+            messages=messages,
+        ) as stream:
+            resp = stream.get_final_message()
+        messages.append({"role": "assistant", "content": resp.content})
+        spent += resp.usage.output_tokens
+        if spent > HARD_OUTPUT_CAP:                                 # layer 3: hard kill switch
+            metrics.incr("agent.budget_exceeded", tags={"route": "research"})
+            return "Stopped: budget exceeded. Partial findings: " + summarize(messages)
+        if resp.stop_reason == "max_tokens":
+            raise RuntimeError("Response cut off: raise max_tokens or lower effort")
+        if resp.stop_reason != "tool_use":
+            return "".join(b.text for b in resp.content if b.type == "text")
+        messages.append({"role": "user", "content": run_tools(resp.content)})
+    return "Stopped: step limit reached."`
+
+export const CASCADE_PY = `"""cascade.py - cheap first, escalate only when a CHECK fails (not when the model 'feels unsure')."""
+ROUTES = [
+    {"model": "claude-haiku-5-5",  "effort": "low"},       # most requests end here
+    {"model": "claude-sonnet-5-5", "effort": "medium"},
+    {"model": "claude-opus-5-5",   "effort": "high"},      # the hard tail
+]
+
+def answer(ticket: Ticket) -> Draft:
+    for i, route in enumerate(ROUTES):
+        draft = draft_reply(ticket, **route)               # a NEW conversation per attempt
+        ok, why = verify(ticket, draft)                    # deterministic checks first:
+        #   schema valid? cites a real policy id? refund amount <= order total? tests pass?
+        if ok:
+            metrics.incr("cascade.solved", tags={"level": i})
+            return draft
+        ticket = ticket.with_feedback(why)                 # tell the next level what failed
+    return escalate_to_human(ticket)
+
+# Measure it: % solved at each level, cost per SOLVED ticket, p95 latency.
+# If most traffic escalates, the cascade is just a slower, pricier way to call the big model.`
+
+export const ADVISOR_PY = `"""advisor.py - a fast executor that consults a stronger model only at hard moments (beta)."""
+response = client.beta.messages.create(
+    model="claude-sonnet-5-5",                     # executor: writes most of the tokens
+    max_tokens=16000,
+    betas=["advisor-tool-2026-03-01"],
+    tools=[
+        {"type": "advisor_20260301", "name": "advisor",
+         "model": "claude-opus-5-5",               # advisor: must be at least as capable
+         "max_uses": 3},                           # cap the expensive consultations
+        *my_tools,
+    ],
+    system="Consult the advisor before irreversible actions or when two approaches look equally good.",
+    messages=messages,
+)
+# Append response.content unchanged, advisor_tool_result blocks included.
+# With an Opus 5.5 advisor the advice comes back encrypted: you replay it, you can't read it.`

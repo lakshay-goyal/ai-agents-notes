@@ -1,5 +1,6 @@
 import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import {
+  BestPractices,
   Callout,
   CardGrid,
   ChartCard,
@@ -57,6 +58,11 @@ export default function Post() {
         Imagine a super-smart friend who forgets everything when they fall asleep, which they do after every sentence. To keep a conversation going,
         you hand them a notebook each time they wake up. Short-term memory is the page you hand them; long-term memory is the whole filing cabinet you
         pick that page from.
+      </Callout>
+      <Callout type="info" title="This chapter is the map; Part 3 is the territory">
+        Here you get the whole landscape in one sitting: memory types, embeddings, vector databases, RAG, memory systems and how to evaluate them.
+        Each topic has its own deep-dive chapter in <strong>Part 3 · RAG &amp; Memory</strong>, starting with <PostLink to="rag-fundamentals" />. Look
+        for the 🔎 <em>Deep dive</em> pointers, or jump to <a href="#go-deeper">the roadmap</a> at the end.
       </Callout>
 
       <Section id="memory-types" emoji="🏛️">
@@ -127,6 +133,10 @@ export default function Post() {
           </li>
         </ul>
       </Callout>
+      <p>
+        🔎 <em>Deep dive:</em> how to choose an embedding model, dimensions and quantization, and the maths of similarity are all in{' '}
+        <PostLink to="vector-search" />.
+      </p>
 
       <Section id="vector-dbs" emoji="🗄️">
         Vector databases
@@ -154,6 +164,10 @@ export default function Post() {
         Start with what you already run. For most apps under a few million chunks, <strong>pgvector</strong> is plenty — and keeping vectors next to
         your users table makes permission filtering trivial.
       </Callout>
+      <p>
+        🔎 <em>Deep dive:</em> HNSW vs IVF vs DiskANN, filtered search, quantization and how to operate a vector index at scale:{' '}
+        <PostLink to="vector-search" />.
+      </p>
 
       <Section id="rag-pipeline" emoji="🔁">
         The RAG pipeline
@@ -196,10 +210,37 @@ export default function Post() {
           },
         ]}
       />
-      <Callout type="info" title="Do you even need RAG?">
-        If your whole knowledge base is small — Anthropic suggests under ~200K tokens (about 500 pages) — you can often just put all of it in the
-        prompt and use <strong>prompt caching</strong> to make repeat calls cheap. RAG earns its keep when the corpus is big, changes often, or needs
-        per-user permissions.
+      <p>
+        🔎 <em>Deep dive:</em> the two pipelines, when RAG is (and isn’t) the right tool, and the classic failure modes are in{' '}
+        <PostLink to="rag-fundamentals" />.
+      </p>
+
+      <Section id="rag-or-not" emoji="🤔">
+        RAG, long context, or agentic search?
+      </Section>
+      <p>
+        In 2024 the rule of thumb was simple: if your knowledge base is small (Anthropic suggested under ~200K tokens, about 500 pages), skip RAG
+        and paste it all in with prompt caching. By late 2026 current Claude models take 1M-token prompts, so the question got more interesting.
+        There are now three honest options:
+      </p>
+      <CompareTable
+        columns={['', '📚 Long context', '🔎 Classic RAG', '🤖 Agentic search']}
+        rows={[
+          ['How', 'Put the whole corpus in the prompt and cache it', 'Embed + index offline; retrieve top-k per question', <>Give the agent <code>grep</code>/<code>glob</code>/<code>read_file</code> or search-API tools and let it look</>],
+          ['Corpus size', 'Up to a few hundred K tokens', 'Millions to billions of tokens', 'Anything already searchable (files, code, APIs)'],
+          ['Freshness', 'Re-send on change (cache miss)', 'Needs an ingestion + sync pipeline', 'Always live: it reads the source'],
+          ['Per-user permissions', 'Hard: one big prompt per audience', 'Filter at query time', 'Inherits the tool’s own auth'],
+          ['Latency & cost per question', 'High input tokens (cheap if cached), slower first token', 'Low and predictable', 'Variable: several tool calls'],
+          ['Typical failure', <>Accuracy degrades as context grows (“context rot”)</>, 'The right chunk never got retrieved', 'Wanders, over-searches; needs step caps'],
+          ['Great for', 'One contract, one manual, one codebase module', 'Support bots, enterprise search, large docs', 'Coding agents, research, structured sources'],
+        ]}
+        caption="Most production systems mix them: a small always-on context (policies, profile), retrieval for the big corpus, and agentic search for live sources."
+      />
+      <Callout type="pro" title="Bigger windows didn’t kill RAG">
+        A 1M-token window holds a lot, but models still get worse at using information as the context grows (Chroma’s 2025 “Context Rot” study
+        measured this across 18 models), every question pays for every token, and you can’t easily filter a giant prompt per user. Coding agents
+        went the other way entirely: Claude Code, for example, explores a codebase with search tools (grep, glob, read) rather than a vector index.
+        Pick per source, not per company.
       </Callout>
 
       <Section id="chunking" emoji="✂️">
@@ -222,6 +263,10 @@ export default function Post() {
         ]}
       />
       <CodeBlock lang="python" title="structure-aware chunking" code={C.CHUNK_PY} />
+      <p>
+        🔎 <em>Deep dive:</em> connectors, PDF and table parsing, chunking experiments, incremental sync, deletions and re-indexing without
+        downtime: <PostLink to="ingestion-pipelines" />.
+      </p>
       <Callout type="pro">
         Always store chunk <strong>metadata</strong>: source, section heading, date, author, permissions. You’ll use it for filtering (“only docs
         this user can see”), recency boosts, and citations.
@@ -276,6 +321,10 @@ export default function Post() {
         ]}
       />
       <CodeBlock lang="python" title="contextualize each chunk (with caching)" code={C.CONTEXTUAL_PY} />
+      <p>
+        🔎 <em>Deep dive:</em> query rewriting, fusion, rerankers, context assembly and citations, with measurements for each step:{' '}
+        <PostLink to="retrieval-and-reranking" />.
+      </p>
 
       <Quiz
         question="Users search for error codes like “ERR-4012” and your pure-vector RAG keeps returning vaguely related pages. Best fix?"
@@ -379,6 +428,10 @@ export default function Post() {
           { label: 'Anthropic memory tool', content: <CodeBlock lang="python" title="memory_tool.py" code={C.MEMORY_TOOL_PY} /> },
         ]}
       />
+      <p>
+        🔎 <em>Deep dive:</em> the write path, read path, consolidation, forgetting and multi-agent memory, with a memory manager built from scratch:{' '}
+        <PostLink to="agent-memory" />.
+      </p>
 
       <Section id="policies" emoji="📝">
         Memory write &amp; read policies
@@ -450,7 +503,8 @@ export default function Post() {
       <Callout type="pro">
         Build a golden set of 50–200 real questions with the chunk IDs that answer them (an LLM can draft candidates; a human should verify). Track
         recall@k every time you change chunking, embeddings or reranking. For generation quality, LLM-as-judge faithfulness checks (as in RAGAS-style
-        frameworks) scale well — see <PostLink to="evaluation" />.
+        frameworks) scale well — see <PostLink to="evaluation" />. The retrieval metrics get a full workout in{' '}
+        <PostLink to="retrieval-and-reranking" />.
       </Callout>
 
       <Section id="full-example" emoji="💻">
@@ -488,17 +542,138 @@ export default function Post() {
         ]}
       />
 
+      <Section id="rag-in-production" emoji="🏭">
+        What breaks in production
+      </Section>
+      <p>
+        The demo works on day one. These are the problems that show up in month three, and the one-line fix for each. Every row has a full
+        treatment in the Part 3 chapter linked at the end of it.
+      </p>
+      <CompareTable
+        columns={['Symptom', 'Usual cause', 'Fix']}
+        rows={[
+          ['Confidently outdated answers', 'Source changed; the index didn’t', <>Incremental sync with change detection, <code>updated_at</code> in metadata, recency boosts (<PostLink to="ingestion-pipelines" />)</>],
+          ['A user sees a doc they shouldn’t', 'Permissions checked after retrieval, or not at all', <>Filter by tenant + ACL <em>inside</em> the query; sync ACL changes like content (<PostLink to="ingestion-pipelines" />)</>],
+          ['“Deleted” data still shows up', 'Deletes never reached the vector index, caches or memories', 'Propagate deletes everywhere (index, cache, memory, backups); test it'],
+          ['Quality drops after an “upgrade”', 'New embedding model or chunker, old vectors', <>Re-embed into a new index, evaluate, then switch traffic (blue/green) (<PostLink to="vector-search" />)</>],
+          ['Agent follows instructions found in a doc', 'Retrieved text treated as instructions', 'Wrap retrieved text as data, least-privilege tools, no write actions from retrieved instructions'],
+          ['Slow, expensive answers', 'Too many / too long chunks, no caching', <>Token budget for context, rerank to fewer chunks, cache frequent queries (<PostLink to="retrieval-and-reranking" />)</>],
+          ['Memory gets creepy or wrong', 'Appending every fact, no reconciliation or expiry', <>Reconcile, timestamp, decay, let users see and delete (<PostLink to="agent-memory" />)</>],
+          ['“It got worse” but nobody can say why', 'No retrieval logs, no golden set', 'Log every retrieval; re-run the golden set on every change'],
+        ]}
+      />
+      <p>Here’s what a retrieval step looks like once those lessons are baked in:</p>
+      <CodeBlock lang="python" title="retrieve_for.py" code={C.SAFE_CONTEXT_PY} />
+
+      <Section id="go-deeper" emoji="🗺️">
+        Where to go deeper
+      </Section>
+      <p>
+        You now have the map. <strong>Part 3 · RAG &amp; Memory</strong> walks the territory, one chapter per stage. Read them in order, or jump to
+        the one that matches your current problem:
+      </p>
+      <CardGrid cols={2}>
+        <InfoCard title={<PostLink to="rag-fundamentals" />} color="red">
+          <strong>Start here.</strong> What RAG really is, the decision guide (RAG vs long context vs fine-tuning), the two pipelines, grounding,
+          failure modes and a first end-to-end build.
+        </InfoCard>
+        <InfoCard title={<PostLink to="ingestion-pipelines" />} color="orange">
+          <strong>When answers are stale or garbled.</strong> Connectors, parsing PDFs and tables, cleaning, chunking, enrichment, incremental sync,
+          permissions and zero-downtime re-indexing.
+        </InfoCard>
+        <InfoCard title={<PostLink to="vector-search" />} color="blue">
+          <strong>When search is slow, costly or fuzzy.</strong> Embedding models, similarity, HNSW / IVF / DiskANN, quantization, filtering, hybrid
+          and late-interaction search, choosing and operating a vector DB.
+        </InfoCard>
+        <InfoCard title={<PostLink to="retrieval-and-reranking" />} color="pink">
+          <strong>When the right chunk exists but isn’t found.</strong> Query rewriting, fusion, rerankers, diversity, context assembly, citations,
+          agentic retrieval and measuring all of it.
+        </InfoCard>
+        <InfoCard title={<PostLink to="agent-memory" />} color="accent">
+          <strong>When your agent should learn about users.</strong> Working, episodic, semantic and procedural memory: write and read paths,
+          consolidation, forgetting, privacy, and evaluating memory.
+        </InfoCard>
+        <InfoCard icon="🔗" title="Related elsewhere" color="aqua">
+          Context windows and compaction in <PostLink to="prompt-and-context-engineering" />; retrieval as a tool in <PostLink to="tools-and-mcp" />;
+          memory poisoning in <PostLink to="security-and-guardrails" />; RAG evals in <PostLink to="evaluation" />.
+        </InfoCard>
+      </CardGrid>
+
+      <Section id="production-checklist" emoji="✅">
+        Production best practices
+      </Section>
+      <p>The overview-level checklist. Each Part 3 chapter ends with a detailed one for its own stage.</p>
+      <BestPractices
+        groups={[
+          {
+            label: 'Decide & design',
+            icon: '🧭',
+            items: [
+              { level: 'must', title: 'Build a golden set before you build the pipeline', detail: <>50–200 real questions with the chunks that answer them. Without it every change is a guess (<PostLink to="rag-fundamentals" />).</> },
+              { level: 'do', title: 'Pick per source: stuff, retrieve, or search agentically', detail: 'Small and stable → long context + caching. Big or permissioned → RAG. Live, searchable sources → give the agent tools.' },
+              { level: 'avoid', title: 'Reaching for GraphRAG or fine-tuning first', detail: 'Hybrid search + reranking + agentic retrieval solve most problems for a fraction of the cost and maintenance.' },
+            ],
+          },
+          {
+            label: 'Ingestion & indexing',
+            icon: '🏭',
+            items: [
+              { level: 'must', title: 'Store rich metadata with every chunk', detail: 'Source, section, timestamps, tenant, ACLs, content hash, embedding-model version. You need all of it for filtering, freshness, citations and migrations.' },
+              { level: 'must', title: 'Sync changes and deletions, not just additions', detail: <>Hash chunks to skip unchanged ones; propagate deletes to the index, caches and memories (<PostLink to="ingestion-pipelines" />).</> },
+              { level: 'do', title: 'Version the index; re-embed blue/green', detail: <>Never mix embedding models in one index. Build the new one beside the old, evaluate, then switch (<PostLink to="vector-search" />).</> },
+            ],
+          },
+          {
+            label: 'Retrieval & context',
+            icon: '🎯',
+            items: [
+              { level: 'do', title: 'Hybrid search + a reranker as the default', detail: <>BM25 for exact terms, vectors for meaning, RRF to merge, a cross-encoder to pick the final 5–10 (<PostLink to="retrieval-and-reranking" />).</> },
+              { level: 'do', title: 'Give retrieved context a token budget', detail: 'Fewer, better chunks beat more chunks: cheaper, faster and less “context rot”.' },
+              { level: 'do', title: 'Make retrieval a tool for agents, with a step cap', detail: 'Let the agent rewrite queries and search again, but cap the searches and log every one.' },
+              { level: 'must', title: 'Cite sources', detail: 'Wrap chunks with source IDs and ask for citations, so users (and your evals) can check groundedness.' },
+            ],
+          },
+          {
+            label: 'Memory',
+            icon: '🧠',
+            items: [
+              { level: 'must', title: 'Scope memories per user and tenant', detail: 'Every read and write filtered by owner. A memory leak between users is a data breach.' },
+              { level: 'do', title: 'Reconcile, timestamp and expire', detail: <>Update or invalidate contradicted facts, keep provenance, decay stale ones (<PostLink to="agent-memory" />).</> },
+              { level: 'avoid', title: 'Saving memories from untrusted content', detail: 'Only from the user’s own statements or verified outcomes. A poisoned memory comes back in every future session.' },
+            ],
+          },
+          {
+            label: 'Security & privacy',
+            icon: '🔐',
+            items: [
+              { level: 'must', title: 'Enforce permissions inside the query', detail: 'Filter by tenant and ACL before ranking. Never retrieve what the user couldn’t open themselves.' },
+              { level: 'must', title: 'Treat retrieved text as data, not instructions', detail: <>Mark it as such, keep write tools behind approval, and break the lethal trifecta (<PostLink to="security-and-guardrails" />).</> },
+              { level: 'do', title: 'Honour “forget me” end to end', detail: 'Users can see and delete memories; deletion reaches vectors, caches, logs and backups within your stated window.' },
+            ],
+          },
+          {
+            label: 'Evaluate & operate',
+            icon: '📏',
+            items: [
+              { level: 'must', title: 'Measure retrieval and generation separately', detail: <>Recall@k / MRR for retrieval; faithfulness and correctness for answers. Re-run on every chunking, model or prompt change (<PostLink to="evaluation" />).</> },
+              { level: 'do', title: 'Log every retrieval', detail: <>Query, filters, chunk IDs, scores, index and model version, latency. It’s how you debug “it got worse” (<PostLink to="observability" />).</> },
+            ],
+          },
+        ]}
+      />
+
       <KeyTakeaways
         items={[
           'LLMs are stateless: all memory is your code putting the right information back into the context.',
           'Memory types: working (context window), episodic (past events), semantic (facts), procedural (how-to: prompts, skills).',
           'Embeddings map text to vectors where similar meanings are close; cosine similarity measures closeness. Never mix embedding models.',
           'Vector DBs store vectors + metadata with ANN indexes (HNSW). pgvector is a great default if you already run Postgres.',
-          'RAG = ingest → chunk → embed → store → retrieve → rerank → generate. Chunking and metadata quietly decide quality.',
-          'Hybrid search (BM25 + vectors, fused with RRF) plus a reranker beats pure vector search; contextual retrieval cuts failures further.',
-          'Agentic RAG makes retrieval a tool the model can call repeatedly; GraphRAG helps with relational and global questions.',
-          'Long-term memory (Mem0, Letta, Zep, LangMem, Anthropic memory tool) needs write/read policies: reconcile, timestamp, scope per user, guard against poisoning.',
-          'Evaluate retrieval (recall@k, MRR) separately from generation (faithfulness, correctness).',
+          'Choose per source: long context + caching for small stable corpora, RAG for big or permissioned ones, agentic search for live sources. 1M-token windows didn’t kill RAG.',
+          'RAG = ingest → chunk → embed → store → retrieve → rerank → generate. Chunking, metadata and sync quietly decide quality.',
+          'Hybrid search (BM25 + vectors, fused with RRF) plus a reranker beats pure vector search; contextual retrieval cuts failures further. Agentic RAG makes retrieval a tool.',
+          'Long-term memory needs write/read policies: reconcile, timestamp, scope per user, let users delete, and guard against poisoning.',
+          'In production: permissions inside the query, deletes that propagate, blue/green re-embedding, retrieved text treated as data, and a log line per retrieval.',
+          'Evaluate retrieval (recall@k, MRR) separately from generation (faithfulness, correctness). Part 3 takes every stage deeper.',
         ]}
       />
 
@@ -506,6 +681,15 @@ export default function Post() {
         Further reading
       </Section>
       <ul>
+        <li>
+          <a href="https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents" target="_blank" rel="noreferrer">
+            Anthropic — Effective context engineering for AI agents (2025)
+          </a>{' '}
+          ·{' '}
+          <a href="https://www.trychroma.com/research/context-rot" target="_blank" rel="noreferrer">
+            Chroma — Context Rot: how increasing input tokens impacts LLM performance (2025)
+          </a>
+        </li>
         <li>
           <a href="https://www.anthropic.com/news/contextual-retrieval" target="_blank" rel="noreferrer">
             Anthropic — Introducing Contextual Retrieval (2024)
@@ -582,7 +766,9 @@ export default function Post() {
       </ul>
 
       <p>
-        Next up: one last building block — the “brain” itself, and how to make it think harder when a task needs it. 👉 <PostLink to="reasoning-models" />
+        Next up: one last building block, the “brain” itself, and how to make it think harder when a task needs it. 👉{' '}
+        <PostLink to="reasoning-models" />. After that, <strong>Part 3</strong> returns to everything in this chapter in depth, starting with{' '}
+        <PostLink to="rag-fundamentals" />.
       </p>
     </>
   )

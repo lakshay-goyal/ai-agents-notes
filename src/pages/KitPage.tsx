@@ -27,6 +27,7 @@ import {
   IsoServer,
   IsoText,
   KeyTakeaways,
+  BestPractices,
   Lead,
   Pipeline,
   Quiz,
@@ -259,6 +260,15 @@ print(resp.content[0].text)
           ]}
         />
         <KeyTakeaways items={['Agents = LLM + tools + loop.', 'Start simple.', 'Evaluate everything.']} />
+        <BestPractices
+          groups={[
+            { label: 'Tools', icon: '🛠️', items: [
+              { level: 'must', title: 'Validate every tool input', detail: 'Treat model-generated arguments as untrusted user input.' },
+              { level: 'do', title: 'Lazy-load big toolsets', detail: <>Defer rarely used tools behind a <code>tool_search</code> tool.</> },
+              { level: 'avoid', title: 'Dumping 100 tool schemas into every request', detail: 'It burns tokens and hurts tool-choice accuracy.' },
+            ] },
+          ]}
+        />
       </article>
     </div>
   )

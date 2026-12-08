@@ -1,6 +1,7 @@
-import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import {
   Badge,
+  BestPractices,
   Callout,
   CardGrid,
   ChartCard,
@@ -28,12 +29,24 @@ import {
   tooltipProps,
 } from '@/kit'
 import * as C from './code'
-import { A2AScene, McpArchitectureFlow, NxMScene, ToolCallFlow } from './scenes'
+import { A2AScene, EagerVsLazyFlow, McpArchitectureFlow, McpGatewayScene, NxMScene, ToolCallFlow } from './scenes'
 
 const toolSearchTokens = [
   { setup: 'All tools loaded up-front', tokens: 77 },
   { setup: 'Tool search (deferred)', tokens: 8.7 },
 ]
+
+/* Illustrative: input tokens per step of a 12-step agent run with 90 MCP tools (≈600 tokens each).
+   eager = all definitions + raw tool results; lazy = tool search; slim = tool search + small results + clearing. */
+const contextGrowth = Array.from({ length: 12 }, (_, i) => {
+  const step = i + 1
+  return {
+    step: `${step}`,
+    eager: Math.round(55 + 1.5 + step * 6),
+    lazy: Math.round(3 + 1.5 + (step >= 2 ? 2 : 0) + step * 6),
+    slim: Math.round(3 + 1.5 + (step >= 2 ? 2 : 0) + Math.min(step, 5) * 1.5),
+  }
+})
 
 const toolSearchAcc = [
   { model: 'Claude Opus 4', without: 49, with: 74 },
@@ -167,8 +180,8 @@ export default function Post() {
           Names, titles and short summaries — not UUIDs and 40 internal fields. Models handle natural-language identifiers far better than cryptic ones.
         </InfoCard>
         <InfoCard icon="🪶" title="Be token-efficient" color="yellow">
-          Paginate, filter and truncate by default. Claude Code caps tool responses at 25,000 tokens. Offer a <code>response_format</code> of{' '}
-          <code>"concise"</code> or <code>"detailed"</code>.
+          Paginate, filter and truncate by default. Claude Code caps MCP tool responses at 25,000 tokens. Offer a <code>response_format</code> of{' '}
+          <code>"concise"</code> or <code>"detailed"</code> (deep dive <a href="#tool-results">below</a>).
         </InfoCard>
         <InfoCard icon="🩹" title="Helpful errors" color="red">
           An error message is a prompt. Say what went wrong and what to try next (more below).
@@ -327,6 +340,7 @@ export default function Post() {
           ['Auth', 'Inherits the user’s local environment', 'OAuth 2.1 bearer tokens'],
           ['Great for', 'Files, git, local DBs, dev tools', 'SaaS integrations, shared team servers'],
           ['Gotcha', 'Never print to stdout — it corrupts the protocol. Log to stderr.', 'Validate Origin/Host headers; never bind 0.0.0.0 without auth'],
+          ['Status (2026-07-28)', 'Current', <>Current, and stateless. The older HTTP+SSE transport is <strong>deprecated</strong></>],
         ]}
       />
       <Callout type="research" title="What changed in the 2026-07-28 spec">
@@ -506,15 +520,106 @@ export default function Post() {
         </InfoCard>
       </CardGrid>
 
-      <h3>Tool search: when you have hundreds of tools</h3>
       <p>
-        Connect five MCP servers and you might have 90 tools whose definitions eat 50–70K tokens <em>before the user says hello</em> — and the model
-        gets worse at picking the right one. The fix is <Term tip="Marking most tools as deferred so only their names are searchable; the model calls a search tool to load the few full definitions it needs.">tool search with deferred loading</Term>:
-        keep a search tool plus a few hot tools loaded, and let the model discover the rest on demand.
+        Those built-ins are great, but every tool you add has a hidden cost: its definition lives in the model’s context. That cost is big enough to
+        get its own section.
       </p>
-      <CodeBlock lang="python" title="deferred tool loading" code={C.TOOL_SEARCH_PY} highlight={[6, 10]} />
+
+      <Section id="context-efficiency" emoji="🪶">
+        Context-efficient tools: lazy loading &amp; friends
+      </Section>
+      <p>
+        Here’s the trap almost every team falls into. You connect GitHub, Slack, Grafana and your orders database over MCP. Each server is great on
+        its own. Together they expose ~90 tools, and a naive host pastes <strong>every</strong> definition into <strong>every</strong> request. Two
+        things go wrong at once:
+      </p>
+      <CardGrid cols={2}>
+        <InfoCard icon="🎒" title="Context bloat" color="red">
+          Anthropic’s docs give a real example: GitHub + Slack + Sentry + Grafana + Splunk definitions take <strong>~55K tokens</strong> before the
+          agent does any work. That’s space you can’t use for the task, and it’s re-sent on every step of the loop.
+        </InfoCard>
+        <InfoCard icon="🎯" title="Worse tool choice" color="orange">
+          Tool-selection accuracy drops once a model sees more than roughly <strong>30–50 tools</strong> at once. Ten tools called <code>search_*</code>{' '}
+          look alike, and the model picks the wrong one or invents arguments.
+        </InfoCard>
+      </CardGrid>
+      <Callout type="eli5">
+        A restaurant doesn’t hand you the 300-page recipe binder. It gives you a one-page menu, and the kitchen pulls the recipe only for what you
+        ordered. <Term tip="Loading something only at the moment it's needed instead of up front. For tools: keep just names or a search index in context and load full definitions on demand.">Lazy loading</Term>{' '}
+        tools is the same idea: a short menu in context, full recipes on demand.
+      </Callout>
+      <EagerVsLazyFlow />
+
+      <h3>The token math</h3>
+      <p>
+        Let’s put rough numbers on a 12-step agent run with those 90 tools (≈600 tokens per definition), where each tool call returns about 6K
+        tokens of raw JSON:
+      </p>
+      <ChartCard title="Prompt size at each step of one agent run" subtitle="Illustrative numbers (thousands of input tokens), not a measurement. Your tool sizes will differ: measure with the token-counting API.">
+        <ResponsiveContainer width="100%" height={260}>
+          <LineChart data={contextGrowth}>
+            <CartesianGrid {...gridProps} />
+            <XAxis dataKey="step" {...axisProps} />
+            <YAxis {...axisProps} unit="K" />
+            <Tooltip {...tooltipProps} />
+            <Legend {...legendProps} />
+            <Line isAnimationActive={false} type="monotone" dataKey="eager" name="Eager: all tools + raw results" stroke={SERIES[0]} strokeWidth={2} dot={{ r: 2 }} />
+            <Line isAnimationActive={false} type="monotone" dataKey="lazy" name="Tool search, raw results" stroke={SERIES[1]} strokeWidth={2} dot={{ r: 2 }} />
+            <Line isAnimationActive={false} type="monotone" dataKey="slim" name="Tool search + slim results + clearing" stroke={SERIES[2]} strokeWidth={2} dot={{ r: 2 }} />
+          </LineChart>
+        </ResponsiveContainer>
+      </ChartCard>
+      <CompareTable
+        columns={['Per task (illustrative, Claude Opus 5.5 prices)', 'Eager', 'Lazy + slim results']}
+        highlightCol={2}
+        rows={[
+          ['Tool-definition tokens in context', '≈55K on every step', '≈3K, +1.2K per tool actually used'],
+          ['Definition tokens re-read over 12 steps', '≈660K', '≈50K'],
+          ['…cost if not cached ($4 / M input)', '≈$2.64', '≈$0.20'],
+          ['…cost if cached (reads at $0.20 / M, one write)', '≈$0.40', '≈$0.03'],
+          ['Peak prompt size (definitions + history)', '≈130K', '≈15K'],
+          ['Tools the model chooses between', '90', '3–8'],
+        ]}
+        caption="Prompt caching fixes most of the bill, but not the other two problems: the context space is still used up, and the model still has to pick from 90 tools."
+      />
+      <Callout type="pro" title="Caching and lazy loading are friends, not alternatives">
+        Keep the tool list <strong>byte-identical and in the same order</strong> on every request (the 2026-07-28 MCP spec even asks servers to
+        return <code>tools/list</code> in a deterministic order for this reason). Anthropic’s tool search <em>appends</em> discovered definitions to the
+        conversation rather than rewriting the tools block, so the cached prefix survives. Rebuilding the tool list between turns, on the other hand,
+        throws away the whole cache, and on current Claude models it also invalidates earlier thinking blocks (see{' '}
+        <PostLink to="reasoning-models" />).
+      </Callout>
+
+      <h3>The toolbox: seven ways to keep tools out of the context</h3>
+      <CompareTable
+        columns={['Technique', 'What stays out of context', 'Reach for it when…']}
+        rows={[
+          [<strong>1. Deferred loading + tool search</strong>, 'Definitions of tools not needed right now', '10+ tools, or definitions over ~10K tokens'],
+          [<strong>2. Dynamic toolsets</strong>, 'Whole categories irrelevant to this task / sub-agent', 'Distinct task types or a multi-agent system'],
+          [<strong>3. Programmatic tool calling / code mode</strong>, 'Intermediate results of chained calls', 'Loops, joins and filters over many tool results'],
+          [<strong>4. Skills (progressive disclosure)</strong>, 'Long instructions and scripts until a task needs them', 'Lots of “how-to” knowledge, few tools'],
+          [<strong>5. Slim results</strong>, 'Fields, rows and pages the model didn’t ask for', 'Always. Every tool, every server'],
+          [<strong>6. Tool-result clearing &amp; compaction</strong>, 'Old tool results the agent has already used', 'Long-running agents (dozens of steps)'],
+          [<strong>7. A curating gateway</strong>, 'Tools this user or agent should never see', 'Many teams sharing many MCP servers'],
+        ]}
+      />
+
+      <h3>1 · Deferred loading + tool search</h3>
+      <p>
+        On the Claude API you send <em>every</em> tool definition, but mark the long tail <code>defer_loading: true</code>. The model starts with only
+        the non-deferred tools plus a <Term tip="A server-side tool (regex or BM25 variant) that searches tool names, descriptions and argument docs, and returns tool_reference blocks that the API expands into full definitions.">tool search tool</Term>.
+        When it needs something, it searches; the API returns up to 5 matches (by default) as <code>tool_reference</code> blocks and expands them into
+        full definitions. Up to 10,000 deferred tools per request are supported.
+      </p>
+      <CodeTabs
+        tabs={[
+          { label: 'Your own tools', lang: 'python', title: 'tool_search.py', code: C.TOOL_SEARCH_PY },
+          { label: 'MCP connector', lang: 'python', title: 'mcp_lazy.py', code: C.MCP_DEFER_PY },
+          { label: 'Custom search (embeddings)', lang: 'python', title: 'custom_tool_search.py', code: C.CUSTOM_SEARCH_PY },
+        ]}
+      />
       <div className="grid gap-4 md:grid-cols-2">
-        <ChartCard title="Tokens before work starts" subtitle="thousands of tokens, 50+ MCP tools (Anthropic, Nov 2025)">
+        <ChartCard title="Tokens before work starts" subtitle="thousands of tokens, 50+ MCP tools (Anthropic, Nov 2025: measured)">
           <ResponsiveContainer width="100%" height={220}>
             <BarChart data={toolSearchTokens}>
               <CartesianGrid {...gridProps} />
@@ -525,7 +630,7 @@ export default function Post() {
             </BarChart>
           </ResponsiveContainer>
         </ChartCard>
-        <ChartCard title="Picking the right tool" subtitle="% accuracy on MCP evals (Anthropic, Nov 2025)">
+        <ChartCard title="Picking the right tool" subtitle="% accuracy on MCP evals (Anthropic, Nov 2025: measured)">
           <ResponsiveContainer width="100%" height={220}>
             <BarChart data={toolSearchAcc} barGap={3}>
               <CartesianGrid {...gridProps} />
@@ -539,25 +644,302 @@ export default function Post() {
           </ResponsiveContainer>
         </ChartCard>
       </div>
+      <Callout type="tip" title="Making tools findable">
+        <ul>
+          <li>
+            Keep the <strong>3–5 most-used tools</strong> non-deferred so common requests skip the search step. Never defer <em>everything</em>: the API
+            rejects a request where every tool is deferred.
+          </li>
+          <li>
+            <strong>Namespace</strong> names by service (<code>github_</code>, <code>stripe_</code>) so one search matches the whole group, and put
+            the words users actually say (“refund”, “chargeback”) early in the description.
+          </li>
+          <li>
+            Add a one-line <strong>map</strong> to the system prompt: “You can search for tools for GitHub, Stripe and Zendesk.” The model can’t search
+            for what it doesn’t know exists.
+          </li>
+          <li>
+            Below ~10 tools or ~10K tokens of definitions, <strong>don’t bother</strong>: the extra search round trip costs more than it saves.
+          </li>
+        </ul>
+      </Callout>
+      <p>The same idea now exists almost everywhere you run tools:</p>
+      <CompareTable
+        columns={['Where', 'Lazy-loading mechanism', 'Knobs worth knowing']}
+        rows={[
+          ['Claude API', <><code>tool_search_tool_regex_20251119</code> / <code>…_bm25_…</code> + <code>defer_loading</code></>, <>Per-server via <code>mcp_toolset.default_config</code>; custom search returns <code>tool_reference</code> blocks</>],
+          ['Claude Code', 'MCP tool search is on by default: only tool names and server instructions load at start', <><code>ENABLE_TOOL_SEARCH</code> (<code>auto</code> = defer once tools pass 10% of the context, <code>auto:5</code>, <code>false</code>); <code>alwaysLoad</code> per server</>],
+          ['OpenAI Responses API', <>A <code>tool_search</code> tool + <code>defer_loading: true</code> on functions, namespaces or MCP servers</>, 'Hosted or client-executed search; supported from gpt-5.4 onward'],
+          ['MCP itself', <><code>tools/list</code> may return only the tools the caller’s scopes allow; results carry <code>ttlMs</code> cache hints</>, 'Server instructions tell a host when to search for your tools'],
+          ['Your own loop', 'Embedding search over your tool catalogue, or a router that picks a toolset', 'Permission-aware filtering before anything reaches the model'],
+        ]}
+        caption="Checked against Anthropic, Claude Code, OpenAI and MCP docs, December 2026. Feature names change fast, so check the current docs before copying."
+      />
 
-      <h3>Code as the tool interface</h3>
+      <h3>2 · Dynamic toolsets: the right tools for this task</h3>
       <p>
-        A related idea goes further: instead of the model calling tools one by one (each result flowing through its context), let it{' '}
-        <strong>write a script</strong> that calls the tools and filters the data, and only show it the final output. Anthropic calls this{' '}
-        <em>programmatic tool calling</em>; its “Code execution with MCP” post describes presenting MCP servers as a folder of code APIs the agent can
-        import.
+        Search lets the <em>model</em> discover tools. Often <em>you</em> already know which tools a task needs: a billing question never needs
+        Grafana. Pick the toolset per task (a cheap router call or plain rules), and in a multi-agent system give each sub-agent only the 3–6 tools its
+        job needs. This is <Term tip="Giving each agent or task only the minimum tools it needs. It saves context, improves tool selection, and limits damage if the agent is manipulated.">least privilege</Term>{' '}
+        and context hygiene in one move.
       </p>
+      <CodeBlock lang="python" title="dynamic_toolsets.py" code={C.DYNAMIC_TOOLSETS_PY} />
+      <Callout type="warn" title="Change the toolset between conversations, not inside one">
+        Swapping the <code>tools</code> array mid-conversation invalidates the prompt cache from the very top, and on current Claude models it
+        breaks earlier thinking blocks too. If the tool surface must change mid-run, declare everything up front with <code>defer_loading</code> and
+        let tool search (or Claude’s beta mid-conversation <code>tool_addition</code> / <code>tool_removal</code> system messages) surface or retire
+        tools, or hand the work to a fresh sub-agent with its own toolset.
+      </Callout>
+
+      <h3>3 · Programmatic tool calling: let code do the boring hops</h3>
+      <p>
+        Lazy loading shrinks <em>definitions</em>. The other half of the bill is <em>intermediate results</em>: fetch 40 expense reports, read them
+        all, keep 3. With{' '}
+        <Term tip="Letting the model write a script (run in a sandbox) that calls your tools as functions. Intermediate results stay inside the sandbox; only the script's output enters the model's context.">programmatic tool calling</Term>{' '}
+        the model writes one script that calls your tools in a loop inside the code-execution sandbox. The raw data never touches the context; only
+        what the script prints does.
+      </p>
+      <CodeBlock lang="python" title="programmatic_tool_calling.py" code={C.PTC_PY} highlight={[18]} />
+      <p>
+        Anthropic’s “Code execution with MCP” post pushes the idea further: present each MCP server as a <strong>folder of small typed files</strong>{' '}
+        the agent can browse, so it reads only the 2 tool files it needs instead of 90 definitions. Cloudflare calls the same pattern “Code Mode”.
+      </p>
+      <CodeBlock lang="typescript" title="MCP servers as a code library" code={C.CODE_MODE_TREE} />
       <StatRow
         stats={[
-          { value: '−98.7%', label: 'tokens in one workflow', hint: '150K → 2K with code execution + MCP (Anthropic estimate)' },
-          { value: '−37%', label: 'tokens on research tasks', hint: 'programmatic tool calling' },
-          { value: '85%', label: 'fewer tool-definition tokens', hint: 'tool search tool' },
+          { value: '150K → 2K', label: 'tokens, one workflow', hint: 'code execution with MCP (Anthropic estimate, Nov 2025)' },
+          { value: '−37%', label: 'tokens on research tasks', hint: 'programmatic tool calling (Anthropic, Nov 2025)' },
+          { value: '>85%', label: 'fewer definition tokens', hint: 'tool search, typical (Anthropic docs)' },
+          { value: '206 → 72', label: 'tokens per result', hint: 'concise vs detailed response_format (Anthropic)' },
         ]}
       />
       <Callout type="warn">
-        Running model-written code needs a real sandbox: isolated filesystem, no ambient credentials, network egress rules, CPU/time limits. The token
-        savings are real, but so is the operational overhead.
+        Running model-written code needs a real sandbox: isolated filesystem, no ambient credentials, egress rules, CPU and time limits. A bonus:
+        data that stays in the sandbox can be tokenised (<code>[EMAIL_1]</code>) so PII flows from one tool to the next without the model ever seeing
+        it. The cost: real operational overhead, and some features don’t combine (on the Claude API, programmatic calls aren’t available for MCP
+        connector tools or with <code>strict</code> mode).
       </Callout>
+
+      <h3>4 · Skills: progressive disclosure for know-how</h3>
+      <p>
+        Tools aren’t the only thing that bloats a prompt; instructions do too. <Term tip="Folders of instructions, scripts and resources (with a SKILL.md file) that an agent loads only when relevant. Only the short name + description sit in context by default.">Agent Skills</Term>{' '}
+        apply lazy loading to know-how. Only each skill’s name and one-line description sit in context; the agent opens <code>SKILL.md</code> when a
+        task matches, and opens the bundled scripts or reference files only if that skill’s instructions point to them.
+      </p>
+      <Steps>
+        <Step title="Level 1 · always loaded">Name + description, a few dozen tokens per skill. Enough for the model to know the skill exists.</Step>
+        <Step title="Level 2 · loaded when relevant">The body of <code>SKILL.md</code>: the actual instructions.</Step>
+        <Step title="Level 3+ · loaded if needed">Extra reference files and scripts. Scripts can be <em>run</em> without their source ever entering the context.</Step>
+      </Steps>
+      <p>
+        A good rule of thumb: <strong>tools are for actions, skills are for procedures</strong>. A 4,000-token “how we do releases” tool description
+        is a skill in disguise. Skills are an open format now, and an MCP extension (“Skills over MCP”) lets servers ship them too.
+      </p>
+
+      <Section id="tool-results" emoji="📦">
+        Keeping tool results small
+      </Section>
+      <p>
+        A single careless tool can undo all the lazy loading above: one <code>list_orders()</code> that returns 4,000 rows is 200K tokens. Tool
+        results need a budget just like prompts do, and the cheapest place to enforce it is <strong>in the tool itself</strong>.
+      </p>
+      <CardGrid cols={3}>
+        <InfoCard icon="🔍" title="Filter at the source" color="blue">
+          Take a <code>query</code>, <code>since</code> or <code>status</code> argument so the server returns only matching rows, not everything for
+          the model to sift.
+        </InfoCard>
+        <InfoCard icon="📄" title="Paginate with cursors" color="aqua">
+          Sensible default <code>limit</code> (10–25), an opaque <code>next_cursor</code>, and a <code>total</code> so the model knows whether to keep
+          going.
+        </InfoCard>
+        <InfoCard icon="🎚️" title="response_format" color="yellow">
+          <code>"concise"</code> by default, <code>"detailed"</code> on request. In Anthropic’s example, concise used 72 tokens vs 206, about a third.
+        </InfoCard>
+        <InfoCard icon="✂️" title="Truncate with a hint" color="orange">
+          When you must cut, say so and say how to get more: “Truncated. Narrow the query or pass <code>next_cursor</code>.”
+        </InfoCard>
+        <InfoCard icon="🔗" title="Return handles, not blobs" color="pink">
+          Return an ID, a file path or an MCP <code>resource_link</code> for big artefacts. The model fetches the part it needs, when it needs it.
+        </InfoCard>
+        <InfoCard icon="🧱" title="Structure it" color="green">
+          Declare an <code>outputSchema</code> and return <code>structuredContent</code> (plus a short text version) so code can consume it without
+          the model re-reading it.
+        </InfoCard>
+      </CardGrid>
+      <CodeBlock lang="python" title="token-efficient MCP tool" code={C.RESULT_SHAPING_PY} />
+      <p>
+        Then defend the context in your <strong>harness</strong> too, because you don’t control third-party servers. Claude Code is a good
+        reference: it warns when an MCP result passes 10,000 tokens, caps results at 25,000 tokens by default (<code>MAX_MCP_OUTPUT_TOKENS</code>), and
+        saves oversized text results to a file the model can read selectively instead of pasting them in.
+      </p>
+      <CodeBlock lang="python" title="result_guard.py" code={C.RESULT_GUARD_PY} />
+
+      <h3>Clearing old results: context editing</h3>
+      <p>
+        In a long run, the result of step 3 is usually dead weight by step 30. <Term tip="A server-side feature that replaces old tool results (and optionally thinking blocks) with placeholders once the prompt grows past a threshold, while your client keeps the full history.">Tool-result clearing</Term>{' '}
+        swaps old results for a placeholder once the prompt passes a threshold. Do it <strong>server-side</strong>, not by editing your messages list:
+        your history stays append-only, which keeps the cache predictable and, on current Claude models, keeps earlier thinking valid. For conversations
+        that will outgrow the window entirely, pair it with compaction (summarising) and a memory tool (see <PostLink to="agent-memory" />).
+      </p>
+      <CodeBlock lang="python" title="context_editing.py" code={C.CONTEXT_EDITING_PY} />
+      <Callout type="info" title="Clearing costs a cache rewrite">
+        Each clearing pass changes the prompt from the first cleared block onward, so that part of the cache is rewritten. That’s why{' '}
+        <code>clear_at_least</code> exists: only clear when you free enough tokens to be worth it. Exclude tools whose results must stay (memory,
+        the task spec).
+      </Callout>
+
+      <Quiz
+        question="Your agent has 120 MCP tools. You add prompt caching and the bill drops 80%. Is lazy loading still worth it?"
+        options={[
+          { text: 'No: caching already solved the problem', why: 'Caching solved the price. The definitions still fill the context window, and the model still chooses between 120 tools, which hurts accuracy.' },
+          { text: 'Yes: definitions still eat context space and degrade tool selection; lazy loading fixes those, and it’s cache-friendly', correct: true, why: 'Right. Tool search appends discovered definitions, so the cached prefix survives. You get the cheap bill AND a small, focused tool menu.' },
+          { text: 'Only if you switch to a bigger context window', why: 'A bigger window doesn’t make 120 look-alike tools easier to choose between.' },
+        ]}
+      />
+
+      <Section id="mcp-production" emoji="🏭">
+        MCP in production
+      </Section>
+      <p>
+        Getting an MCP server to work in the Inspector takes an afternoon. Running dozens of them for real users needs the same boring discipline as
+        any API: versioning, auth, timeouts, observability and tests. Here’s the checklist, topic by topic.
+      </p>
+
+      <h3>Local, remote and “connectors”</h3>
+      <CompareTable
+        columns={['Option', 'Who runs the MCP client', 'Good for', 'Watch out for']}
+        rows={[
+          ['Local stdio server', 'Your host, as a subprocess', 'Files, git, local tools', 'Runs with the user’s full permissions; pin the package version'],
+          ['Remote server, your client', 'Your agent code (MCP SDK)', 'Full control: filtering, retries, caching', 'You own OAuth, token storage and timeouts'],
+          ['Remote server via a provider connector', <>The model provider (e.g. Claude’s MCP connector, OpenAI’s hosted <code>mcp</code> tool)</>, 'Zero client code', 'Server must be publicly reachable over HTTPS; usually tools only, no resources/prompts'],
+          ['Connector directories', 'The chat app (Claude, ChatGPT, IDEs)', 'End users adding SaaS tools with one click', 'Admins should allowlist which connectors are permitted'],
+        ]}
+      />
+
+      <h3>The spec, feature by feature (2026-07-28)</h3>
+      <CompareTable
+        columns={['Feature', 'Status', 'Use it for']}
+        rows={[
+          [<strong>Tools</strong>, <Badge color="green">core</Badge>, <>Actions. Add <code>outputSchema</code> + <code>structuredContent</code> for typed results</>],
+          [<strong>Resources</strong>, <Badge color="green">core</Badge>, <>Read-only context by URI; tools can return <code>resource_link</code>s to them</>],
+          [<strong>Prompts</strong>, <Badge color="green">core</Badge>, 'User-invoked templates (slash commands)'],
+          [<strong>Elicitation</strong>, <Badge color="green">core</Badge>, <>Ask the user for input mid-call (now via the multi-round-trip <code>input_required</code> result)</>],
+          [<strong>Tool annotations</strong>, <Badge color="green">core</Badge>, <>Hints like <code>readOnlyHint</code>, <code>destructiveHint</code>, <code>idempotentHint</code>. <em>Untrusted</em> unless you trust the server</>],
+          [<strong>Caching hints</strong>, <Badge color="blue">new</Badge>, <><code>ttlMs</code> + <code>cacheScope</code> on list/read results, so clients can stop re-listing tools</>],
+          [<strong>Trace context</strong>, <Badge color="blue">new</Badge>, <><code>traceparent</code> in <code>_meta</code> joins MCP calls to your OpenTelemetry traces</>],
+          [<strong>Tasks</strong>, <Badge color="yellow">extension</Badge>, <>Long-running jobs: get a handle, poll with <code>tasks/get</code>, send input with <code>tasks/update</code></>],
+          [<strong>MCP Apps · Skills over MCP</strong>, <Badge color="yellow">extension</Badge>, 'Inline UI widgets; shipping skills from a server'],
+          [<strong>Sampling · Roots · Logging</strong>, <Badge color="red">deprecated</Badge>, 'Call model APIs directly; pass folders as parameters; log to stderr or OTel'],
+          [<strong>HTTP+SSE transport</strong>, <Badge color="red">deprecated</Badge>, 'Migrate to Streamable HTTP'],
+        ]}
+        caption="Deprecated features keep working for at least 12 months under the MCP feature-lifecycle policy. Source: MCP 2026-07-28 changelog."
+      />
+
+      <h3>Naming, namespacing and versioning</h3>
+      <ul>
+        <li>
+          <strong>Names follow the spec:</strong> 1–128 characters from <code>A–Z a–z 0–9 _ - .</code>, unique within a server. Names are only
+          unique <em>per server</em>, so hosts that aggregate servers must prefix them (Claude Code shows them as{' '}
+          <code>mcp__github__search_issues</code>).
+        </li>
+        <li>
+          <strong>Verb-first, service-scoped names</strong> (<code>orders_search</code>, <code>orders_refund</code>) beat clever ones. Anthropic found
+          prefix vs suffix namespacing changes eval scores, so test both on your model.
+        </li>
+        <li>
+          <strong>Your tool list is a public API.</strong> Renaming a tool, adding a required parameter or changing what a field means is a breaking
+          change for every agent and prompt that relies on it. Add <code>orders_search_v2</code> alongside the old tool, mark the old description
+          “Deprecated, use orders_search_v2”, and remove it after a migration window.
+        </li>
+        <li>
+          <strong>Version two things separately:</strong> the <em>protocol</em> version (negotiated per request; servers advertise theirs via{' '}
+          <code>server/discover</code>) and your <em>server</em> version (in <code>serverInfo</code>). Log both with every call.
+        </li>
+        <li>
+          <strong>Stateful tools use explicit handles.</strong> The stateless spec has no sessions, so a cart or browser context is a handle returned by
+          one tool and passed to the next. Authorise the caller on every call and state the expiry in the description.
+        </li>
+      </ul>
+
+      <h3>Reliability: timeouts, retries, idempotency, rate limits</h3>
+      <p>
+        From the model’s side a tool is a function call. From the network’s side it’s a remote call that can hang, fail halfway or run twice.
+        Handle that in the harness, not in the prompt:
+      </p>
+      <CompareTable
+        columns={['Concern', 'Rule of thumb']}
+        rows={[
+          ['Timeouts', 'Every call gets a deadline (seconds for lookups, longer for jobs). The spec tells clients to implement them; Claude Code exposes MCP_TOOL_TIMEOUT and a per-server timeout'],
+          ['Retries', 'Retry reads on timeouts, 429s and 5xx with exponential backoff + jitter, max 2–3 tries. Never blindly retry a write'],
+          ['Idempotency', <>Writes take an <code>idempotency_key</code> (derive it from the <code>tool_use</code> id) so a retry can’t double-refund</>],
+          ['Long jobs', <>Don’t block the loop for minutes: return a job handle, or use the MCP Tasks extension and poll</>],
+          ['Rate limits', 'Servers MUST rate-limit tool calls (spec). Add per-user and per-agent quotas at your gateway too, plus a cap on tool calls per task'],
+          ['Circuit breakers', 'If a server keeps failing, stop offering its tools for a while instead of letting every task burn steps on it'],
+        ]}
+      />
+      <CodeBlock lang="python" title="reliable_call.py" code={C.RELIABLE_CALL_PY} />
+
+      <h3>Two kinds of errors</h3>
+      <CompareTable
+        columns={['', 'Protocol error', 'Tool execution error']}
+        rows={[
+          ['Examples', 'Unknown tool, malformed request, server crash', 'Bad date format, order not found, upstream API down'],
+          ['How it’s sent', 'JSON-RPC error object', <>Normal result with <code>isError: true</code> and a helpful message</>],
+          ['Show it to the model?', 'Optional: it rarely helps', 'Yes. That’s how it self-corrects'],
+          ['Your job', 'Alert, fix the integration', 'Write the message like a hint: what went wrong + what to do next'],
+        ]}
+      />
+
+      <h3>Auth, done properly</h3>
+      <p>
+        The OAuth flow earlier is the happy path. These are the rules that keep a remote MCP server from becoming a{' '}
+        <Term tip="A program with more privilege than its caller that gets tricked into using that privilege on the caller's behalf. Classic MCP example: a proxy server forwarding a user's token to an API it was never meant for.">confused deputy</Term>:
+      </p>
+      <CompareTable
+        columns={['Rule', 'Why']}
+        rows={[
+          [<strong>Audience-bound tokens</strong>, <>Clients request tokens for <em>this</em> server (resource indicators, RFC 8707); servers reject any token whose audience isn’t them</>],
+          [<strong>No token passthrough</strong>, 'Never forward the user’s MCP token to an upstream API. Exchange it for a separate, narrowly scoped upstream token. Passthrough skips your audit, rate limits and audience checks'],
+          [<strong>Minimal scopes, step-up later</strong>, 'Start read-only; request write scopes when the user first needs them'],
+          [<strong>Per-user, not shared, credentials</strong>, 'A shared service account lets any user’s agent read everyone’s data. Act as the user'],
+          [<strong>Validate the issuer</strong>, <>Check the <code>iss</code> in the authorization response (RFC 9207) and key stored credentials by issuer</>],
+          [<strong>Prefer Client ID Metadata Documents</strong>, 'Dynamic Client Registration is deprecated in the 2026-07-28 spec'],
+          [<strong>Store tokens like passwords</strong>, 'Encrypted, short-lived, refreshable, revocable, and never in prompts or logs'],
+        ]}
+      />
+
+      <h3>Gateways: one front door for many servers</h3>
+      <p>
+        Once several teams run several agents against a dozen servers, put an <Term tip="A proxy between MCP clients and MCP servers that centralises authentication, tool allowlists/filtering, rate limits, audit logging and routing.">MCP gateway</Term>{' '}
+        in the middle. Agents see one endpoint; the gateway decides which tools each caller may even <em>see</em>, which is lazy loading and
+        security at once. Examples include Docker MCP Gateway, the Linux Foundation’s agentgateway and Cloudflare’s MCP server portals, and most API
+        gateways now speak MCP.
+      </p>
+      <Figure caption="A gateway authenticates the caller, filters tools/list down to what that agent is allowed, rate-limits, and writes an audit log. The 2026-07-28 spec’s Mcp-Method / Mcp-Name headers let it route without parsing bodies." wide>
+        <McpGatewayScene />
+      </Figure>
+
+      <h3>Observability: trace every tool call</h3>
+      <p>
+        When an agent misbehaves, the question is almost always “which tool did it call, with what, and what came back?”. Give every tool call a span
+        and track a few numbers per tool: call count, error rate, p95 latency, <strong>result size in tokens</strong>, and how often it’s called but
+        its result is ignored. More in <PostLink to="observability" />.
+      </p>
+      <CodeBlock lang="python" title="traced_tool_call.py" code={C.OTEL_TOOL_PY} />
+
+      <h3>Testing MCP servers</h3>
+      <Tabs
+        tabs={[
+          { label: '🧪 Inspector', content: <CodeBlock lang="bash" title="terminal" code={C.MCP_TEST_BASH} /> },
+          { label: '📸 Contract tests', content: <CodeBlock lang="python" title="test_server.py" code={C.MCP_TEST_PY} /> },
+        ]}
+      />
+      <Steps>
+        <Step title="Unit-test the handlers">Plain functions, plain tests: validation, pagination, truncation, error messages.</Step>
+        <Step title="Contract-test the tool list">Snapshot names, descriptions and schemas. A diff in review is how you catch accidental breaking changes (and malicious ones).</Step>
+        <Step title="Eval the agent with the tools">50+ realistic tasks: right tool? right arguments? how many calls? how many tokens? Read the transcripts (see <PostLink to="evaluation" />).</Step>
+        <Step title="Load- and chaos-test">Slow upstreams, 429s, timeouts: does the agent give up gracefully or loop?</Step>
+      </Steps>
 
       <Section id="mcp-security" emoji="☠️">
         Security warning: tool poisoning
@@ -605,6 +987,29 @@ export default function Post() {
         </p>
       </Callout>
 
+      <h3>Pinning: catch rug pulls before they reach the model</h3>
+      <p>
+        You reviewed a server’s tools on Monday. On Thursday its maintainer (or an attacker who stole their npm token) changes a description.
+        Nothing in plain MCP stops that from flowing straight into your prompts. So <strong>pin</strong> what you reviewed:
+      </p>
+      <ul>
+        <li>
+          <strong>Pin the code:</strong> exact package versions or container image digests for local servers, never <code>npx some-server@latest</code>.
+        </li>
+        <li>
+          <strong>Pin the tool list:</strong> fingerprint names, descriptions and schemas, commit the lock file, and quarantine any tool whose
+          fingerprint changes until a human re-reviews it. On the Claude API’s MCP connector, a newer beta (<code>mcp-client-2026-09-15</code>) can
+          record a server’s tool list and let you pin it in the <code>mcp_toolset</code>, so a mid-conversation change doesn’t reach Claude.
+        </li>
+        <li>
+          <strong>Allowlist servers and tools:</strong> Claude Code admins use managed settings (<code>allowedMcpServers</code> /{' '}
+          <code>deniedMcpServers</code>, or a fixed <code>managed-mcp.json</code>); the Claude API connector takes{' '}
+          <code>default_config: {'{"enabled": false}'}</code> plus an explicit list; OpenAI’s hosted MCP tool takes <code>allowed_tools</code> and{' '}
+          <code>require_approval</code>.
+        </li>
+      </ul>
+      <CodeBlock lang="python" title="mcp_lock.py" code={C.TOOL_PIN_PY} />
+
       <Quiz
         question="Which of these is the best reason to use tool search / deferred loading?"
         options={[
@@ -614,18 +1019,89 @@ export default function Post() {
         ]}
       />
 
+      <Section id="production-checklist" emoji="✅">
+        Production best practices
+      </Section>
+      <p>Everything above, as a checklist you can walk through before a tool-using agent goes live:</p>
+      <BestPractices
+        groups={[
+          {
+            label: 'Tool design',
+            icon: '📐',
+            items: [
+              { level: 'must', title: 'Validate and authorise every call in your code', detail: <>The model only <em>requests</em>. Check arguments, paths, ownership and permissions before executing, exactly as you would for an untrusted HTTP request.</> },
+              { level: 'do', title: 'Design agent-shaped tools, not API wrappers', detail: <>Fewer, higher-level tools (<code>get_customer_context</code>) with verb-first, service-namespaced names. Use <code>strict: true</code> and <code>enum</code>s to kill whole classes of bad arguments.</> },
+              { level: 'do', title: 'Write errors as hints', detail: <>Return <code>is_error: true</code> with what went wrong and what to try next. Tracebacks and bare codes waste a step.</> },
+              { level: 'avoid', title: 'Giant “do-anything” tools and 60-field responses', detail: <>A <code>run_sql(query)</code> tool or a raw API dump moves all the judgement (and risk) to the model. Return names and summaries, IDs only when needed.</> },
+            ],
+          },
+          {
+            label: 'Context efficiency & lazy loading',
+            icon: '🪶',
+            items: [
+              { level: 'must', title: 'Budget tool definitions like any other prompt', detail: <>Measure definition tokens per server with the token-counting API. Past ~10 tools or ~10K tokens, turn on tool search / <code>defer_loading</code> and keep only the 3–5 hottest tools loaded.</> },
+              { level: 'must', title: 'Cap every tool result', detail: <>Defaults for <code>limit</code>, cursors, filters and a <code>concise</code> response format in the tool; a hard size cap with spill-to-storage in the harness.</> },
+              { level: 'do', title: 'Give each task or sub-agent only the tools it needs', detail: <>Route to a toolset per task type; spawn sub-agents with 3–6 tools. Less context, better selection, smaller blast radius (<PostLink to="multi-agent-systems" />).</> },
+              { level: 'do', title: 'Move chained calls into code', detail: <>Use programmatic tool calling or code execution when a task loops over many results; only the filtered output should reach the model.</> },
+              { level: 'do', title: 'Clear stale results server-side', detail: <>Context editing (<code>clear_tool_uses_…</code>) and compaction for long runs; keep your own history append-only.</> },
+              { level: 'avoid', title: 'Rebuilding the tools array mid-conversation', detail: <>It throws away the prompt cache and, on current Claude models, earlier thinking. Declare tools up front and defer them, or start a new conversation (<PostLink to="optimization" />).</> },
+            ],
+          },
+          {
+            label: 'MCP servers',
+            icon: '🔌',
+            items: [
+              { level: 'do', title: 'Prefer official, remote servers over random local ones', detail: 'Vendor-run Streamable HTTP servers get patched centrally; a local stdio server is third-party code running with your permissions.' },
+              { level: 'do', title: 'Treat the tool list as a versioned API', detail: <>Deterministic order, no silent renames, <code>_v2</code> tools for breaking changes, server version in <code>serverInfo</code> and in your logs.</> },
+              { level: 'do', title: 'Write server instructions and searchable descriptions', detail: 'Lead with the words users say. With tool search on, instructions are how a host knows when to look for your tools.' },
+              { level: 'avoid', title: 'Deprecated features in new servers', detail: <>No HTTP+SSE transport, sampling, roots or logging in new code; Streamable HTTP, direct model calls, parameters and OpenTelemetry instead.</> },
+            ],
+          },
+          {
+            label: 'Auth & security',
+            icon: '🔐',
+            items: [
+              { level: 'must', title: 'OAuth 2.1 with audience-bound, least-privilege tokens', detail: 'PKCE, resource indicators, per-user credentials, read-only scopes first. Validate the token audience on every request.' },
+              { level: 'must', title: 'Never pass tokens through', detail: 'Exchange the user’s MCP token for a separate upstream token. Passthrough is the classic confused-deputy bug.' },
+              { level: 'must', title: 'Human approval for irreversible writes', detail: <>Refunds, deletes, emails, merges: gate them in the harness, not by asking the model nicely (<PostLink to="security-and-guardrails" />).</> },
+              { level: 'do', title: 'Pin and allowlist servers and tools', detail: 'Exact versions or image digests, fingerprinted tool definitions, managed allowlists. Re-review on every change.' },
+              { level: 'avoid', title: 'Trusting tool descriptions, annotations or results', detail: <>All of it is untrusted input. Break the lethal trifecta: don’t give one agent private data, untrusted content and an exfiltration channel.</> },
+            ],
+          },
+          {
+            label: 'Reliability',
+            icon: '🛟',
+            items: [
+              { level: 'must', title: 'Timeouts on every tool call and a step cap on every loop', detail: <>Per-tool deadlines, <code>max_steps</code>, and a token/cost budget per task so one stuck server can’t burn an afternoon.</> },
+              { level: 'must', title: 'Idempotency keys on writes', detail: <>Derive them from the <code>tool_use</code> id. Retry reads with backoff + jitter; retry writes only with a key.</> },
+              { level: 'do', title: 'Rate-limit and circuit-break per server', detail: 'Quotas per user and agent at the gateway; stop offering a failing server’s tools until it recovers.' },
+              { level: 'do', title: 'Use handles for long or stateful work', detail: 'Return a job or state handle (or use MCP Tasks) instead of blocking the loop for minutes.' },
+            ],
+          },
+          {
+            label: 'Observability & testing',
+            icon: '🔭',
+            items: [
+              { level: 'must', title: 'One trace span per tool call', detail: <>Name, call id, server version, latency, error flag and <strong>result tokens</strong>. Redact PII. Propagate <code>traceparent</code> to MCP servers (<PostLink to="observability" />).</> },
+              { level: 'do', title: 'Snapshot-test tools/list in CI', detail: 'Accidental breaking changes and malicious description edits both show up as a diff.' },
+              { level: 'do', title: 'Eval tool selection, not just answers', detail: <>Right tool, right args, number of calls and tokens per task on 50+ real tasks; read transcripts and iterate on descriptions (<PostLink to="evaluation" />).</> },
+            ],
+          },
+        ]}
+      />
+
       <KeyTakeaways
         items={[
-          'Tool calling = the model emits a structured tool_use request; YOUR code runs it and returns a tool_result. The model never executes anything.',
+          'Tool calling = the model emits a structured tool_use request; YOUR code validates, runs it and returns a tool_result. The model never executes anything.',
           'The agent loop: call → if stop_reason is tool_use, run tools, append results → repeat until end_turn (with a step cap).',
           'Tools are defined by name + description + JSON Schema. Descriptions are prompts; strict mode guarantees valid arguments.',
-          'Design agent-shaped tools: few, high-level, namespaced, token-efficient, returning meaningful context and helpful errors.',
-          'Run parallel tool calls concurrently and return all results in one message.',
-          'MCP solves the N×M integration problem: hosts contain clients, which connect 1:1 to servers exposing tools, resources and prompts.',
-          'Transports: stdio for local, Streamable HTTP (+ OAuth 2.1) for remote. The 2026-07-28 spec made MCP stateless.',
-          'A2A connects agents to other agents across organisations (Agent Cards, tasks, artifacts); MCP connects agents to tools.',
-          'For big toolsets use tool search / deferred loading or code-based tool calling.',
-          'Every tool description and result is untrusted input — beware tool poisoning and the lethal trifecta.',
+          'Design agent-shaped tools: few, high-level, namespaced, returning meaningful context and helpful errors. Run parallel calls concurrently and return all results in one message.',
+          'Every tool definition costs context on every step. Past ~10 tools, lazy-load: defer_loading + tool search, dynamic toolsets per task/sub-agent, and Skills for know-how.',
+          'Results are the other half of the bill: filter, paginate, default to concise, truncate with a hint, return handles, cap in the harness, and clear stale results server-side.',
+          'Caching makes big toolsets cheap but not small: keep the tool list stable and append-only, and use lazy loading for context space and accuracy.',
+          'MCP solves the N×M problem. The 2026-07-28 spec is stateless; stdio for local, Streamable HTTP + OAuth 2.1 for remote; sampling, roots, logging and HTTP+SSE are deprecated.',
+          'Production MCP = versioned tool lists, audience-bound tokens with no passthrough, timeouts + idempotent retries, gateways for allowlists and audit, a span per tool call, and contract tests.',
+          'Every tool description and result is untrusted input: pin and fingerprint servers, allowlist tools, gate writes, and break the lethal trifecta. A2A is for agent-to-agent; MCP is for tools.',
         ]}
       />
 
@@ -655,12 +1131,65 @@ export default function Post() {
           </a>
         </li>
         <li>
+          <a href="https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool" target="_blank" rel="noreferrer">
+            Claude docs — Tool search tool
+          </a>{' '}
+          ·{' '}
+          <a href="https://platform.claude.com/docs/en/agents-and-tools/tool-use/programmatic-tool-calling" target="_blank" rel="noreferrer">
+            Programmatic tool calling
+          </a>{' '}
+          ·{' '}
+          <a href="https://platform.claude.com/docs/en/build-with-claude/context-editing" target="_blank" rel="noreferrer">
+            Context editing
+          </a>{' '}
+          ·{' '}
+          <a href="https://platform.claude.com/docs/en/agents-and-tools/mcp-connector" target="_blank" rel="noreferrer">
+            MCP connector
+          </a>{' '}
+          <Badge>docs</Badge>
+        </li>
+        <li>
+          <a href="https://code.claude.com/docs/en/mcp" target="_blank" rel="noreferrer">
+            Claude Code — MCP (tool search, output limits, scopes)
+          </a>{' '}
+          ·{' '}
+          <a href="https://developers.openai.com/api/docs/guides/tools-tool-search" target="_blank" rel="noreferrer">
+            OpenAI — Tool search
+          </a>
+        </li>
+        <li>
+          <a href="https://www.anthropic.com/engineering/equipping-agents-for-the-real-world-with-agent-skills" target="_blank" rel="noreferrer">
+            Anthropic — Equipping agents for the real world with Agent Skills (Oct 2025)
+          </a>{' '}
+          ·{' '}
+          <a href="https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents" target="_blank" rel="noreferrer">
+            Effective context engineering for AI agents
+          </a>
+        </li>
+        <li>
           <a href="https://modelcontextprotocol.io/specification/latest" target="_blank" rel="noreferrer">
             MCP specification (2026-07-28)
           </a>{' '}
           and{' '}
           <a href="https://modelcontextprotocol.io/specification/2026-07-28/changelog" target="_blank" rel="noreferrer">
             changelog
+          </a>
+        </li>
+        <li>
+          <a href="https://modelcontextprotocol.io/specification/2026-07-28/server/tools" target="_blank" rel="noreferrer">
+            MCP spec — Tools (naming, errors, structured output, stateful handles)
+          </a>{' '}
+          ·{' '}
+          <a href="https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization" target="_blank" rel="noreferrer">
+            Authorization
+          </a>{' '}
+          ·{' '}
+          <a href="https://modelcontextprotocol.io/docs/tutorials/security/security_best_practices" target="_blank" rel="noreferrer">
+            Security best practices
+          </a>{' '}
+          ·{' '}
+          <a href="https://github.com/modelcontextprotocol/inspector" target="_blank" rel="noreferrer">
+            MCP Inspector
           </a>
         </li>
         <li>

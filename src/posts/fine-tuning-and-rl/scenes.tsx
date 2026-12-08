@@ -229,3 +229,100 @@ export function FlywheelScene() {
     </IsoScene>
   )
 }
+
+/* ------------------------------ 6. Multi-LoRA serving (FlowPlayer) ------------------------------ */
+const APPS: { v: number; icon: string; label: string; model: string; color: IsoColor }[] = [
+  { v: -3.4, icon: '🎧', label: 'support app', model: 'model: support-v7', color: 'orange' },
+  { v: 0, icon: '🗃️', label: 'SQL helper', model: 'model: sql-v3', color: 'pink' },
+  { v: 3.4, icon: '💳', label: 'billing bot', model: 'model: billing-v2', color: 'green' },
+]
+
+export function MultiLoraFlow() {
+  return (
+    <FlowPlayer
+      title="🧩 One GPU, one base model, many fine-tunes"
+      steps={[
+        {
+          title: 'Requests name an adapter',
+          body: 'Each app calls the same OpenAI-compatible endpoint. The "model" field says which fine-tune it wants: support-v7, sql-v3, billing-v2. To the app, each adapter looks like its own model.',
+          active: ['a0', 'a1', 'a2', 'gw'],
+        },
+        {
+          title: 'The gateway checks and routes',
+          body: 'Before anything reaches the GPU: is this tenant allowed to use this adapter? Is it within its rate limit and budget? Aliases ("support-prod" → support-v7) also live here, so a rollback is a config change, not a redeploy.',
+          active: ['gw'],
+        },
+        {
+          title: 'One batch, many adapters',
+          body: 'The server batches all three requests together. The big base model does ONE shared forward pass; special kernels (from the S-LoRA / Punica papers) add each request’s own small adapter on top. You pay for one base model in GPU memory, not three.',
+          active: ['base', 's0', 's1'],
+        },
+        {
+          title: 'Cold adapters swap in from storage',
+          body: 'billing-v2 was not on the GPU. The server loads it from CPU RAM or disk into a free slot, evicting the least-recently-used adapter if needed. The first request pays a little extra latency; the rest are warm.',
+          active: ['store', 's2'],
+        },
+      ]}
+    >
+      {({ isActive, isDim, step }) => (
+        <IsoScene unit={34} maxHeight={430} label="Three apps send requests naming different adapters to a gateway, which forwards them to one inference server running a frozen base model with several LoRA adapter slots; a cold adapter is loaded from storage">
+          <Pads at={[...APPS.map((a) => [0, a.v, 1.4] as [number, number, number]), [4.6, 0, 1.6], [9.4, 0, 2.8], [14.2, -3.4, 1.4], [14.2, 0, 1.4], [14.2, 3.4, 1.4], [19.4, 3.4, 1.6]]} />
+          {APPS.map((a, i) => (
+            <Pipe key={a.label} a={[0.6, a.v]} b={[4.0, 0]} z={0.55} color={a.color} active={isActive(`a${i}`)} dim={isDim(`a${i}`) && isDim('gw')} />
+          ))}
+          <Pipe a={[5.2, 0]} b={[8.2, 0]} color="violet" packets={3} active={isActive('gw') || isActive('base')} dim={isDim('gw') && isDim('base')} />
+          {[-3.4, 0, 3.4].map((v, i) => (
+            <Pipe key={v} a={[10.6, v * 0.25]} b={[13.6, v]} z={0.55} color={APPS[i].color} active={isActive(`s${i}`)} dim={isDim(`s${i}`)} dashed={i === 2 && step < 3} />
+          ))}
+          <Pipe a={[18.7, 3.4]} b={[14.8, 3.4]} z={0.45} color="slate" dashed active={isActive('store')} dim={isDim('store')} />
+          {APPS.map((a, i) => (
+            <Blk key={a.label} u={0} v={a.v} s={0.8} h={0.5} color={a.color} icon={a.icon} label={a.label} sublabel={a.model} active={isActive(`a${i}`)} dim={isDim(`a${i}`)} />
+          ))}
+          <Blk u={4.6} v={0} s={1} h={0.7} color="violet" icon="🚦" label="gateway" sublabel="auth · alias · budget" active={isActive('gw')} dim={isDim('gw')} />
+          <Blk u={9.4} v={0} s={2.1} h={1.6} color="slate" glass icon="🧊" label="base model (shared)" sublabel="one copy in GPU memory" active={isActive('base')} dim={isDim('base')} />
+          {APPS.map((a, i) => {
+            const loaded = i < 2 || step >= 3
+            return (
+              <Blk
+                key={`slot${i}`}
+                u={14.2}
+                v={a.v}
+                s={0.8}
+                h={0.3}
+                color={loaded ? a.color : 'white'}
+                label={loaded ? a.model.replace('model: ', '') : 'empty slot'}
+                sublabel={loaded ? (i === 2 ? 'just loaded' : 'on GPU') : 'GPU'}
+                active={isActive(`s${i}`)}
+                dim={isDim(`s${i}`)}
+              />
+            )
+          })}
+          <IsoDatabase {...ctr(19.4, 3.4)} z={0.25} s={0.8} label="adapter store" sublabel="loads on demand (LRU)" active={isActive('store')} dim={isDim('store')} />
+        </IsoScene>
+      )}
+    </FlowPlayer>
+  )
+}
+
+/* ------------------------------ 7. Versioned rollout with aliases ------------------------------ */
+export function RolloutScene() {
+  const versions: { v: number; color: IsoColor; label: string; sub: string; packets: number; dashed?: boolean }[] = [
+    { v: -3.4, color: 'slate', label: 'v6 · previous', sub: 'kept warm for rollback', packets: 0, dashed: true },
+    { v: 0, color: 'green', label: 'v7 · prod', sub: '95% of traffic', packets: 3 },
+    { v: 3.4, color: 'yellow', label: 'v8 · canary', sub: '5% · watched closely', packets: 1 },
+  ]
+  return (
+    <IsoScene unit={38} maxHeight={360} label="A router sends 95 percent of traffic to version 7 (prod), 5 percent to version 8 (canary), and keeps version 6 ready for an instant rollback; a frontier model sits behind as a fallback">
+      <Pads at={[[0, 0, 1.8], ...versions.map((x) => [5.6, x.v, 1.5] as [number, number, number]), [5.6, 7.4, 1.8]]} />
+      {versions.map((x) => (
+        <Pipe key={x.label} a={[0.8, 0]} b={[4.9, x.v]} z={0.55} color={x.color} packets={x.packets} dashed={x.dashed} />
+      ))}
+      <Pipe a={[0.4, 0.6]} b={[5.0, 6.8]} z={0.4} color="violet" dashed />
+      <Blk u={0} v={0} s={1} h={0.8} color="violet" icon="🔀" label="router" sublabel="reads alias config" />
+      {versions.map((x) => (
+        <Blk key={x.label} u={5.6} v={x.v} s={0.9} h={0.35} color={x.color} label={x.label} sublabel={x.sub} />
+      ))}
+      <IsoOrb {...ctr(5.6, 7.7)} z={0.25} r={0.7} color="blue" icon="🧠" label="frontier model" sublabel="fallback: low confidence / errors" />
+    </IsoScene>
+  )
+}

@@ -166,3 +166,123 @@ export const agentCardJson = `{
   ]
 }
 `
+
+export const briefCode = `from typing import Literal
+from pydantic import BaseModel
+
+class Brief(BaseModel):              # what the lead hands a sub-agent (the lead fills it in)
+    task_id: str
+    objective: str                   # one sentence: what to find or produce
+    why: str                         # what the lead will do with it -> lets the worker judge relevance
+    context: str                     # decisions already made: scope, definitions, style, dates
+    out_of_scope: str                # what OTHER workers cover -> no duplicated effort
+    tools: list[str]                 # least privilege: only what this task needs
+    max_tool_calls: int              # effort scaling - clamp it in code, don't trust it
+    output_format: str               # e.g. "<=5 bullets, each with a source URL"
+
+class Claim(BaseModel):
+    text: str
+    source_url: str
+    confidence: Literal["high", "medium", "low"]
+
+class Finding(BaseModel):            # what comes back: small, structured, checkable
+    task_id: str
+    status: Literal["complete", "partial", "failed"]
+    summary: str
+    claims: list[Claim]
+    gaps: list[str]                  # what it could NOT verify - as valuable as what it found
+    artifact_uri: str | None = None  # big outputs go to a store; pass a reference, not the blob
+
+def clamp(b: Brief) -> Brief:        # the lead proposes, your code disposes
+    allowed = {"web_search", "web_fetch", "read_file"}
+    return b.model_copy(update={"tools": [t for t in b.tools if t in allowed],
+                                "max_tool_calls": min(b.max_tool_calls, 15)})
+`
+
+export const handoffCode = `# pip install openai-agents
+from pydantic import BaseModel
+from agents import Agent, RunContextWrapper, handoff
+from agents.extensions import handoff_filters
+
+class RefundHandoff(BaseModel):      # the model must fill in a typed hand-over note
+    reason: str
+    order_id: str | None = None
+    customer_mood: str
+    already_tried: list[str]         # so the specialist doesn't repeat it
+
+async def on_refund_handoff(ctx: RunContextWrapper[None], note: RefundHandoff) -> None:
+    audit_log("handoff", to="refunds", **note.model_dump())   # every transfer is auditable
+
+triage = Agent(
+    name="Triage",
+    instructions="Work out what the user needs. Hand off to refunds for money back.",
+    handoffs=[handoff(
+        agent=refunds_agent,
+        on_handoff=on_refund_handoff,
+        input_type=RefundHandoff,
+        # Drop earlier tool calls/results from the history the specialist sees.
+        input_filter=handoff_filters.remove_all_tools,
+    )],
+)
+# The refunds agent still gets its OWN tools and permissions - authority never
+# travels with the conversation. Check the user's identity in code, not in the prompt.
+`
+
+export const delegateCode = `import asyncio
+from dataclasses import dataclass
+
+@dataclass(frozen=True)
+class Budget:
+    tokens: int
+    deadline: float          # event-loop time by which this agent must be finished
+    depth: int               # how many more levels of delegation are allowed
+
+    def split(self, n: int, reserve: float = 0.3) -> "Budget":
+        """Children share what's left; the parent keeps a reserve for synthesis."""
+        return Budget(tokens=int(self.tokens * (1 - reserve) / n),
+                      deadline=self.deadline - 15,       # children finish BEFORE the parent must
+                      depth=self.depth - 1)
+
+async def delegate(brief: Brief, budget: Budget) -> Finding:
+    if budget.depth < 0:                                 # no unbounded trees of agents
+        return failed(brief, "delegation depth exceeded")
+    left = budget.deadline - asyncio.get_running_loop().time()
+    try:
+        return await asyncio.wait_for(run_subagent(brief, budget), timeout=max(left, 1))
+    except asyncio.TimeoutError:
+        return failed(brief, "timed out")                # contained: a result, not an exception
+    except Exception as e:
+        return failed(brief, f"{type(e).__name__}: {e}")
+
+async def fan_out(briefs: list[Brief], budget: Budget,
+                  max_parallel: int = 4, quorum: float = 0.6) -> list[Finding]:
+    sem = asyncio.Semaphore(max_parallel)                # rate limits are shared by every agent
+    child = budget.split(len(briefs))
+
+    async def one(b: Brief) -> Finding:
+        async with sem:
+            return await delegate(b, child)
+
+    tasks = [asyncio.create_task(one(b)) for b in briefs]
+    try:
+        left = budget.deadline - asyncio.get_running_loop().time()
+        done, pending = await asyncio.wait(tasks, timeout=max(left, 1))
+    finally:
+        for t in tasks:
+            t.cancel()                                   # stragglers + parent cancelled -> stop children
+    findings = [t.result() for t in done] + [failed_task(t) for t in pending]
+    if sum(f.status != "failed" for f in findings) < quorum * len(briefs):
+        raise TooManyFailures(findings)                  # escalate: re-plan once, or tell the user
+    return findings
+`
+
+export const traceTreeText = `trace 7f3a…  research("EV incentives: India, Norway, US")        241.7s   $1.62   402K tok
+├─ lead.plan              claude-opus-5-5      6.1s   $0.09   tasks=3
+├─ worker[india]          claude-sonnet-5-5   41.0s   $0.31   tool_calls=9    status=complete
+│  ├─ web_search ×6
+│  └─ web_fetch  ×3
+├─ worker[norway]         claude-sonnet-5-5   38.2s   $0.27   tool_calls=8    status=complete
+├─ worker[us]             claude-sonnet-5-5  180.0s   $0.52   tool_calls=15   status=partial  ⚠ hit deadline
+├─ lead.synthesise        claude-opus-5-5     22.4s   $0.41   gaps=["US state-level rebates"]
+└─ verify.citations       claude-haiku-5-5     9.8s   $0.02   unsupported_claims=1  ⚠
+`

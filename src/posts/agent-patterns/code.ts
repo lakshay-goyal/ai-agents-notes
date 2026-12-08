@@ -26,7 +26,7 @@ def answer(question: str, user_id: str) -> str:
         tools=[get_order_status.schema, search_web.schema],
         messages=[{"role": "user", "content": f"<docs>{docs}</docs>\\n\\n{question}"}],
     )
-    return handle_tool_calls(response)                # the loop from chapter 9
+    return handle_tool_calls(response)                # the loop from "Build an agent from scratch"
 `
 
 export const chainingCode = `def write_launch_post(product_notes: str) -> str:
@@ -127,7 +127,7 @@ def react(question: str, max_steps: int = 6) -> str:
         name, arg = parse_action(step)
         transcript += f"\\nObservation: {TOOLS[name](arg)}\\n"
     return "No answer within budget."
-# Today, native tool calling (chapter 9) IS ReAct: thinking = Thought, tool_use = Action,
+# Today, native tool calling (see "Build an agent from scratch") IS ReAct: thinking = Thought, tool_use = Action,
 # tool_result = Observation. Same loop, structured instead of parsed from text.
 `
 
@@ -218,4 +218,126 @@ agent.run("Which is more expensive right now: 3 AAPL shares or 2 MSFT shares?")
 #   aapl = get_price("AAPL") * 3
 #   msft = get_price("MSFT") * 2
 #   final_answer("AAPL" if aapl > msft else "MSFT")
+`
+
+export const guardedLoopCode = `import json, time
+from dataclasses import dataclass
+
+@dataclass
+class Budget:
+    max_steps: int = 15            # model calls per run
+    max_tokens: int = 200_000      # input + output, summed over the whole run
+    max_seconds: float = 120.0     # wall-clock deadline for the whole run
+    max_repeats: int = 2           # the SAME tool call (name + args) allowed this often
+    max_tool_errors: int = 3       # consecutive tool failures before escalating
+
+def run_guarded(task: str, b: Budget = Budget()) -> dict:
+    messages = [{"role": "user", "content": task}]
+    seen: dict[str, int] = {}
+    tokens, errors, t0 = 0, 0, time.monotonic()
+    for step in range(1, b.max_steps + 1):
+        if time.monotonic() - t0 > b.max_seconds:              # 1. deadline
+            return stop("timeout", messages, step)
+        resp = client.messages.create(model=MODEL, max_tokens=8000,
+                                      tools=TOOL_SCHEMAS, messages=messages)
+        tokens += resp.usage.input_tokens + resp.usage.output_tokens
+        messages.append({"role": "assistant", "content": resp.content})
+        if resp.stop_reason != "tool_use":                     # 2. natural stop
+            return {"status": "done", "answer": text_of(resp), "steps": step, "tokens": tokens}
+        if tokens > b.max_tokens:                              # 3. token / $ budget
+            return stop("token_budget", messages, step)
+        results = []
+        for call in (blk for blk in resp.content if blk.type == "tool_use"):
+            key = call.name + json.dumps(call.input, sort_keys=True)
+            seen[key] = seen.get(key, 0) + 1
+            if seen[key] > b.max_repeats:                      # 4. loop detection
+                results.append({"type": "tool_result", "tool_use_id": call.id, "is_error": True,
+                    "content": "You already made this exact call and got the same result. "
+                               "Try a different approach, or answer with what you have."})
+                continue
+            ok, out = run_tool(call)
+            errors = 0 if ok else errors + 1
+            results.append({"type": "tool_result", "tool_use_id": call.id,
+                            "content": out, "is_error": not ok})
+        messages.append({"role": "user", "content": results})
+        if errors >= b.max_tool_errors:                        # 5. failure threshold
+            return stop("escalate_to_human", messages, step)
+    return stop("max_steps", messages, b.max_steps)            # 6. step budget
+
+def stop(reason: str, messages: list, step: int) -> dict:
+    """Degrade gracefully: say WHY we stopped and hand back what we have."""
+    log.warning("agent_stopped", extra={"reason": reason, "step": step})
+    return {"status": "stopped", "reason": reason, "steps": step,
+            "partial": last_text(messages)}   # or one cheap "summarise progress" call
+`
+
+export const structuredRouteCode = `from typing import Literal
+import anthropic
+from pydantic import BaseModel, Field
+
+class Route(BaseModel):
+    intent: Literal["refund", "technical", "general", "unsure"]
+    confidence: float = Field(ge=0, le=1)    # a hint, not a probability - calibrate it
+    needs_human: bool                        # legal threats, angry VIPs, self-harm...
+    reason: str                              # one line, for your logs
+
+def classify(ticket: str) -> Route:
+    resp = client.messages.parse(            # structured output: always schema-valid
+        model="claude-haiku-5-5", max_tokens=1024,
+        system="Classify the support ticket. Prefer 'unsure' over guessing.",
+        messages=[{"role": "user", "content": ticket}],
+        output_format=Route,
+    )
+    return resp.parsed_output
+
+FALLBACK_MODEL = {"claude-opus-5-5": "claude-sonnet-5-5", "claude-sonnet-5-5": "claude-haiku-5-5"}
+
+def handle(ticket: str) -> str:
+    try:
+        r = classify(ticket)
+    except anthropic.APIError:               # router down -> safe default, not a crash
+        r = Route(intent="general", confidence=0.0, needs_human=False, reason="router error")
+
+    # Plain code decides. The LLM only filled in a typed form.
+    if r.needs_human or r.intent == "unsure" or r.confidence < 0.6:
+        return escalate(ticket, r)           # fallback 1: human queue or generalist agent
+    model, system = ROUTES[r.intent]
+    try:
+        return llm(ticket, system=system, model=model)
+    except anthropic.APIStatusError as e:    # SDK already retried twice by now
+        if e.status_code in (429, 529) and model in FALLBACK_MODEL:
+            return llm(ticket, system=system, model=FALLBACK_MODEL[model])  # fallback 2
+        raise
+`
+
+export const evaluatorProdCode = `from pydantic import BaseModel, Field
+
+class Verdict(BaseModel):
+    passed: bool
+    score: int = Field(ge=0, le=10)
+    fixes: list[str]                         # concrete, actionable edits
+
+def judge(text: str) -> Verdict:
+    return client.messages.parse(
+        model="claude-sonnet-5-5", max_tokens=2048,   # ideally NOT the generator's prompt/model
+        system=RUBRIC,                                # written criteria, with examples
+        messages=[{"role": "user", "content": text}],
+        output_format=Verdict,
+    ).parsed_output
+
+def write_with_critic(brief: str, max_rounds: int = 3) -> str:
+    draft = llm(f"Write a product description:\\n{brief}")
+    best, best_score, prev = draft, -1, -1
+    for _ in range(max_rounds):
+        problems = hard_checks(draft)        # 1. code first: word count, price present, banned words
+        v = judge(draft) if not problems else Verdict(passed=False, score=0, fixes=problems)
+        if v.score > best_score:             # 2. keep the BEST draft, not the last one
+            best, best_score = draft, v.score
+        if v.passed:
+            return draft
+        if v.score <= prev:                  # 3. no improvement -> stop paying for rounds
+            break
+        prev = v.score
+        draft = llm(f"Apply ONLY these fixes, change nothing else:\\n{v.fixes}\\n\\nText:\\n{draft}")
+    return best                              # 4. never return something worse than you had
 `

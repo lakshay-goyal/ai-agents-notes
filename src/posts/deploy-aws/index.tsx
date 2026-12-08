@@ -1,6 +1,7 @@
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import {
   Badge,
+  BestPractices,
   Callout,
   CardGrid,
   ChartCard,
@@ -27,7 +28,7 @@ import {
   tooltipProps,
 } from '@/kit'
 import * as C from './code'
-import { AgentCoreScene, CiCdPlayer, RegionPlayer } from './scenes'
+import { AgentCoreScene, CiCdPlayer, PrivateNetworkScene, RegionPlayer, WorkerPlayer } from './scenes'
 
 const costs = [
   { item: 'Fargate ×2 tasks', usd: 58 },
@@ -230,6 +231,113 @@ export default function Post() {
         </Step>
       </Steps>
 
+      <Section id="private-network" emoji="🔒">
+        Private networking: VPC endpoints and egress control
+      </Section>
+      <p>
+        Your tasks sit in private subnets, so every call they make to <em>anything</em> (Bedrock, Secrets Manager, ECR, CloudWatch, the
+        Anthropic API) has to leave somehow. By default that “somehow” is the NAT gateway, which means the internet path and a per-GB fee. Two
+        tools fix this:
+      </p>
+      <ul>
+        <li>
+          <Term tip="A VPC endpoint gives resources in your VPC a private path to an AWS service. Gateway endpoints (S3, DynamoDB) are free route-table entries. Interface endpoints (PrivateLink) are private network interfaces in your subnets, billed per hour and per GB.">VPC endpoints</Term>{' '}
+          give your subnets a private door straight into AWS services. With private DNS turned on, the SDK keeps using the normal hostname
+          and the traffic simply never leaves AWS. For Bedrock this is{' '}
+          <Term tip="AWS PrivateLink: the technology behind interface VPC endpoints. A service appears as a private IP address inside your own subnets.">PrivateLink</Term>, and it’s the answer to the compliance question “do our prompts cross the public internet?”
+        </li>
+        <li>
+          <strong>An egress allowlist</strong> for whatever still has to leave (the Anthropic API, a SaaS tool). An agent that reads untrusted
+          text can be tricked into sending data to <code>evil.example</code>. If the network only lets it reach <code>api.anthropic.com</code>{' '}
+          and your two SaaS tools, that whole class of exfiltration fails at the network layer instead of in the prompt.
+        </li>
+      </ul>
+      <Figure caption="Inside the private subnets: AWS services are reached privately through endpoints; only allowlisted third-party APIs leave through the NAT. Fewer paths out = fewer ways to leak data." wide>
+        <PrivateNetworkScene />
+      </Figure>
+      <CodeBlock code={C.vpcEndpoints} lang="python" title="infra/network.py" />
+      <CompareTable
+        columns={['Path out of a private subnet', 'Cost shape (us-east-1, illustrative)', 'Use it for']}
+        rows={[
+          ['S3 gateway endpoint', <Badge color="green">free</Badge>, 'Always add it. ECR image layers and your S3 buckets then skip the NAT.'],
+          ['Interface endpoint (PrivateLink)', '≈ $0.01/h per AZ (~$7/month) + $0.01/GB', 'Bedrock, Secrets Manager, ECR, Logs, STS, SQS: when compliance needs “private only”, or traffic is high.'],
+          ['NAT gateway', '≈ $0.045/h + $0.045/GB processed', 'Third-party APIs (Anthropic, OpenAI, Slack). One per AZ for HA in prod.'],
+          ['Route 53 Resolver DNS Firewall', 'Per million DNS queries + per domain list', 'A cheap domain allowlist: tasks can only resolve the hosts you approve.'],
+          ['AWS Network Firewall', 'Hundreds of $/month per AZ (illustrative)', 'Strict egress filtering by SNI/domain with logs. Regulated environments.'],
+        ]}
+        caption="Endpoints are not automatically cheaper: six interface endpoints in two AZs is ~$90/month before data. Add them for security first, cost second."
+      />
+      <Callout type="warn" title="Do the endpoint arithmetic">
+        <p>
+          A single interface endpoint in two AZs costs about $15/month and saves $0.035 per GB versus the NAT, so it pays for itself only above
+          roughly 400 GB/month of traffic to that service. LLM traffic is text and usually small. Add the free S3 endpoint always, add the Bedrock
+          endpoint when “no public internet” is a requirement, and add the rest when your bill or your auditor asks.
+        </p>
+      </Callout>
+
+      <Section id="workers" emoji="📬">
+        Long agent runs: SQS workers that scale on backlog
+      </Section>
+      <p>
+        The ALB setup above is great for chat turns that stream for a few minutes. But a “research this company and write a report” run can
+        take 20 minutes, and you don’t want that tied to an HTTP connection or killed by a deploy. As <PostLink to="production-architecture" />{' '}
+        explains, long runs become <strong>jobs</strong>. On AWS that means an <strong>SQS queue</strong> plus a separate <strong>worker
+        service</strong> on ECS.
+      </p>
+      <WorkerPlayer />
+      <p>Five settings make the difference between a toy queue and a production one:</p>
+      <CompareTable
+        columns={['Setting', 'What to do', 'Why (agent-specific)']}
+        rows={[
+          [<strong>Visibility timeout</strong>, 'Longer than the gap between heartbeats; extend it with ChangeMessageVisibility after every step', 'Otherwise SQS hands the same run to a second worker mid-flight → duplicate tool calls and double token spend.'],
+          [<strong>Dead-letter queue</strong>, <><code>maxReceiveCount</code> ≈ 3, alarm on DLQ depth &gt; 0</>, 'A run that crashes the worker would otherwise retry forever, burning money each time.'],
+          [<strong>Scale on backlog</strong>, <>Scale on <code>ApproximateNumberOfMessagesVisible</code> (or backlog ÷ running tasks)</>, 'Agent workers sit at ~5% CPU while waiting on the model. CPU scaling never notices the queue piling up.'],
+          [<strong>Task scale-in protection</strong>, <>Worker calls <code>$ECS_AGENT_URI/task-protection/v1/state</code> when it starts a run (max 48 h)</>, 'Scale-in and deployments skip protected tasks, so a 20-minute run isn’t killed halfway. Clear it when done.'],
+          [<strong>Fargate Spot</strong>, 'Mix of FARGATE (base) + FARGATE_SPOT (weight) capacity providers', 'Spot is much cheaper but gives a ~2-minute SIGTERM warning. Fine if runs checkpoint and are idempotent.'],
+        ]}
+      />
+      <CodeTabs
+        tabs={[
+          { label: 'infra/workers.py (CDK)', lang: 'python', code: C.workerCdk },
+          { label: 'app/worker.py', lang: 'python', code: C.workerLoop },
+        ]}
+      />
+      <Callout type="pro" title="When a queue isn’t enough">
+        If runs pause for human approval for hours, or have many side-effecting steps, a plain queue + checkpoints gets fiddly. Step up to a
+        durable engine: <a href="https://aws.amazon.com/step-functions/">AWS Step Functions</a> (managed, with{' '}
+        <code>waitForTaskToken</code> for human approvals), Temporal Cloud, or DBOS on your RDS. See the durable-execution section of{' '}
+        <PostLink to="production-architecture" />.
+      </Callout>
+
+      <Section id="data-ha" emoji="🗄️">
+        Data that survives: Multi-AZ, backups and RDS Proxy
+      </Section>
+      <p>
+        Conversation history, long-term memory and run checkpoints are the one part of an agent you can’t recreate by redeploying. The{' '}
+        <code>db.t4g.micro</code> in the CDK stack above is fine for staging. For production, change four things:
+      </p>
+      <CardGrid cols={2}>
+        <InfoCard icon="🪞" title="Multi-AZ" color="blue">
+          A synchronous standby in a second AZ. If the primary’s AZ fails, RDS fails over automatically, usually within a minute or two.
+          Roughly doubles the instance cost.
+        </InfoCard>
+        <InfoCard icon="⏪" title="Point-in-time restore" color="green">
+          Automated backups (1–35 days) let you restore to any second in the window. A test restore every quarter is the only proof it works.
+        </InfoCard>
+        <InfoCard icon="🏊" title="RDS Proxy" color="aqua">
+          Pools connections from many tasks (and Lambda), and keeps them open during failover. Tasks can log in with IAM instead of a password.
+        </InfoCard>
+        <InfoCard icon="🔁" title="Rotation" color="red">
+          Secrets Manager rotates the DB password on a schedule. Tasks read the secret at start, so new tasks pick up the new one.
+        </InfoCard>
+      </CardGrid>
+      <CodeBlock code={C.rdsProd} lang="python" title="infra/data.py" />
+      <Callout type="tip" title="Vectors can live here too">
+        RDS and Aurora PostgreSQL support <code>pgvector</code>, so retrieval and memory can share the same Multi-AZ, backed-up database until
+        you outgrow it. See <PostLink to="vector-search" /> for when a dedicated vector DB is worth it, and <PostLink to="agent-memory" /> for
+        the memory schema.
+      </Callout>
+
       <Section id="iac" emoji="🧱">
         Infrastructure as code (AWS CDK)
       </Section>
@@ -304,6 +412,124 @@ export default function Post() {
         caption="test → offline evals → build → push → staging → smoke + evals → approve → canary prod"
       />
 
+      <Callout type="warn" title="Deploys and long-lived agent connections">
+        <p>
+          Every deploy replaces tasks. For the API service: keep <code>stopTimeout</code> (max 120 s on Fargate) and the ALB deregistration
+          delay long enough for most streams to finish, and make the client reconnect and resume from the last event ID. For workers: rely on
+          task scale-in protection and checkpoints, not on luck. And keep the <strong>deployment circuit breaker</strong> with{' '}
+          <code>rollback=True</code> on every service, so a revision that can’t pass health checks rolls itself back.
+        </p>
+      </Callout>
+
+      <Section id="edge-security" emoji="🛡️">
+        Edge and account security
+      </Section>
+      <p>
+        IAM least privilege (above) limits what a hijacked agent can do. The next layer stops abuse <em>before</em> it reaches your code, and
+        tells you when something is wrong. For an agent, “abuse” mostly means someone running up your LLM bill or probing for prompt injections
+        at scale.
+      </p>
+      <h3>AWS WAF on the load balancer</h3>
+      <p>
+        Attach a WAF web ACL to the ALB (or to CloudFront in front of it) with AWS’s managed rules and a{' '}
+        <Term tip="A WAF rule that counts requests per key (e.g. per IP) over a sliding window and blocks keys that go over the limit.">rate-based rule</Term>. That turns
+        away bots and floods before they cost a single token.
+      </p>
+      <CodeBlock code={C.wafRules} lang="json" title="waf-rules.json (excerpt of a web ACL)" />
+      <Callout type="danger" title="The managed rules can block your prompts">
+        The common rule set’s <code>SizeRestrictions_BODY</code> rule blocks request bodies over 8 KB. A chat request with history or a pasted
+        document is often bigger. Set that one rule to <strong>Count</strong> (as above) and enforce your own size limit in the app, or your
+        best users get mysterious 403s.
+      </Callout>
+      <h3>The account-level basics</h3>
+      <CompareTable
+        columns={['Service', 'What it does for you', 'Agent angle']}
+        rows={[
+          ['AWS Organizations: separate accounts', 'Staging and prod in different accounts; SCPs as guardrails', 'A staging agent with a bug or a bad prompt can’t touch prod data at all.'],
+          ['IAM Identity Center', 'Humans sign in with SSO and short-lived roles', 'No long-lived IAM user keys for people either.'],
+          ['CloudTrail', 'Audit log of every AWS API call', 'Shows exactly what an agent’s task role did, e.g. which S3 objects it read.'],
+          ['GuardDuty (+ ECS Runtime Monitoring)', 'Threat detection on accounts, network and containers', 'Catches a compromised task calling out to odd places or mining crypto.'],
+          ['IAM Access Analyzer', 'Finds public/cross-account access and unused permissions', 'Trims task-role permissions the agent never actually uses.'],
+          ['Amazon Inspector (ECR enhanced scanning)', 'Continuous CVE scanning of images', 'Re-scans when new CVEs appear, not just on push.'],
+        ]}
+      />
+
+      <Section id="observability" emoji="🔭">
+        Observability on AWS: OpenTelemetry first
+      </Section>
+      <p>
+        CloudWatch Logs and Container Insights tell you a task is sick. To see <em>why an agent run was slow or wrong</em> you need traces: one
+        span per LLM call, tool call and retrieval, linked into a tree (see <PostLink to="observability" />).
+      </p>
+      <Callout type="warn" title="Don’t start with the X-Ray SDK in 2026">
+        The AWS X-Ray SDKs and daemon entered <strong>maintenance mode on 25 Feb 2026</strong> (security fixes only) and reach end of support on{' '}
+        <strong>25 Feb 2027</strong>. AWS now recommends OpenTelemetry: the{' '}
+        <a href="https://aws-otel.github.io/">AWS Distro for OpenTelemetry (ADOT)</a> or the upstream OTel SDKs. X-Ray and CloudWatch still
+        receive and display the traces. Only the instrumentation changes.
+      </Callout>
+      <p>
+        The usual ECS setup: your app sends OTLP to a collector <Term tip="A sidecar is a helper container that runs next to your main container in the same task and shares its network, e.g. a log or telemetry collector.">sidecar</Term> on{' '}
+        <code>localhost:4317</code>, and the collector forwards to CloudWatch/X-Ray. Because it’s plain OTLP, you can point the same data at
+        Langfuse, Datadog or Honeycomb later without touching the app.
+      </p>
+      <CodeTabs
+        tabs={[
+          { label: 'task definition: ADOT sidecar', lang: 'json', code: C.adotSidecar },
+          { label: 'app instrumentation', lang: 'bash', code: C.otelPython },
+        ]}
+      />
+      <p>Alarms that matter for an agent, beyond 5xx and healthy-host count:</p>
+      <CompareTable
+        columns={['Alarm on…', 'Why']}
+        rows={[
+          ['Bedrock throttles (ThrottlingException / 429 count)', 'You’re at your tokens-per-minute quota. Users see slow or failed answers before CPU moves at all.'],
+          ['Time-to-first-token p95 (custom metric)', 'For streaming, ALB response time measures the whole stream. TTFT is what users feel.'],
+          ['SQS ApproximateAgeOfOldestMessage', 'Runs waiting too long = not enough workers, or workers stuck.'],
+          ['DLQ depth > 0', 'A run failed repeatedly. Someone should read the trace.'],
+          ['LLM spend per hour (custom metric or budget)', 'A looping agent shows up here first.'],
+          ['Online eval score / thumbs-down rate', 'Quality regressions don’t throw errors (see the Evaluation chapter).'],
+        ]}
+      />
+
+      <Section id="bedrock-prod" emoji="🧠">
+        Bedrock in production: quotas, profiles and tiers
+      </Section>
+      <p>
+        If you call Claude through Bedrock, a few Bedrock-specific settings decide whether launch day goes smoothly:
+      </p>
+      <CardGrid cols={2}>
+        <InfoCard icon="📊" title="Quotas, per model, per region" color="red">
+          On-demand requests and tokens per minute are limited per account, model and region (see <strong>Service Quotas</strong>). New accounts
+          start low. Load-test, then request increases <em>weeks</em> before launch.
+        </InfoCard>
+        <InfoCard icon="🌐" title="Cross-region inference profiles" color="blue">
+          IDs prefixed <code>us.</code>, <code>eu.</code>, <code>apac.</code> or <code>global.</code> let Bedrock route each request to a region
+          with spare capacity. Use a geographic profile if data residency matters. Your IAM policy must allow the model in every destination
+          region.
+        </InfoCard>
+        <InfoCard icon="🎚️" title="Service tiers" color="yellow">
+          Per request, choose <strong>Priority</strong> (pay more, served first), <strong>Standard</strong>, or <strong>Flex</strong> (cheaper,
+          can wait) via <code>service_tier</code>. Chat on Standard/Priority, evals and backfills on Flex or batch inference. Model support varies.
+        </InfoCard>
+        <InfoCard icon="🏷️" title="Application inference profiles" color="green">
+          Wrap a model in your own tagged profile per app, environment or tenant. Call it by its ARN and each gets its own line in Cost
+          Explorer.
+        </InfoCard>
+        <InfoCard icon="🧾" title="Invocation logging" color="pink">
+          Off by default. When on, full prompts and outputs go to CloudWatch/S3. Great for debugging, but it’s user data: encrypt with KMS,
+          set retention, restrict who can read it.
+        </InfoCard>
+        <InfoCard icon="🚧" title="Guardrails" color="orange">
+          Bedrock Guardrails (content filters, PII redaction, denied topics) can run inside the model call or standalone via{' '}
+          <code>ApplyGuardrail</code>. A filter layer, not a substitute for least privilege (<PostLink to="security-and-guardrails" />).
+        </InfoCard>
+      </CardGrid>
+      <Callout type="info" title="Model IDs">
+        Bedrock model and inference-profile IDs are not the same strings as Anthropic API model names, and they change per release and region.
+        Don’t hard-code them in code: put the exact ID from the Bedrock console (for example the <code>global.</code> profile for the Claude
+        Sonnet release you evaluated) in config, and change it through the same eval-gated pipeline as a prompt change.
+      </Callout>
+
       <Section id="cost" emoji="💸">
         What does it cost? (illustrative)
       </Section>
@@ -346,6 +572,27 @@ export default function Post() {
         tokens a month. Prompt caching, model routing and context trimming (<PostLink to="optimization" />) save more than any infra tweak. Set{' '}
         <strong>AWS Budgets</strong> alerts on day one.
       </Callout>
+
+      <h3>Cost guardrails you set on day one</h3>
+      <Steps>
+        <Step title="Budgets + anomaly detection">
+          An AWS Budget alerts on forecast and actual spend. Cost Anomaly Detection catches the sudden jump from a looping agent even when
+          you’re still under budget. Budget <em>actions</em> can go further and attach a deny policy automatically.
+        </Step>
+        <Step title="Attribute LLM spend">
+          Tag an application inference profile per app or tenant (or use Bedrock’s per-IAM-principal cost attribution) so “who spent this?”
+          has an answer. Using the Anthropic API directly? Set workspace spend limits in the Claude Console.
+        </Step>
+        <Step title="Cap it in the app too">
+          Per-user and per-tenant token budgets in your LLM gateway or code (<PostLink to="production-architecture" />). AWS billing data lags
+          by hours; your app knows instantly.
+        </Step>
+        <Step title="Cheaper compute where it’s safe">
+          Graviton everywhere, Fargate Spot for idempotent workers, Compute Savings Plans once the baseline is stable, and scale staging to
+          zero at night.
+        </Step>
+      </Steps>
+      <CodeBlock code={C.costGuards} lang="bash" title="cost-guards.sh" />
 
       <Section id="lambda" emoji="⚡">
         What about Lambda?
@@ -400,11 +647,11 @@ export default function Post() {
         </InfoCard>
         <InfoCard icon="🧠" title="Memory" color="aqua">
           Managed short-term (conversation events) and long-term memory (extracted facts, preferences, summaries). It’s the{' '}
-          <PostLink to="memory-and-rag">memory chapter</PostLink> as a service.
+          <PostLink to="agent-memory">agent memory chapter</PostLink> as a service.
         </InfoCard>
         <InfoCard icon="🚪" title="Gateway" color="green">
-          Turns existing APIs, Lambda functions and OpenAPI specs into <PostLink to="tools-and-mcp">MCP tools</PostLink> your agent can discover
-          and call.
+          Turns existing APIs, Lambda functions, OpenAPI specs and MCP servers into <PostLink to="tools-and-mcp">MCP tools</PostLink> your agent
+          can discover and call, with optional <strong>semantic tool search</strong> (below).
         </InfoCard>
         <InfoCard icon="🪪" title="Identity" color="yellow">
           Agent identities and OAuth token vaulting, so an agent can act “on behalf of” a user in Slack, GitHub or Google without you storing tokens.
@@ -412,11 +659,25 @@ export default function Post() {
         <InfoCard icon="🔭" title="Observability" color="pink">
           OpenTelemetry traces of every step, viewable in CloudWatch (see <PostLink to="observability" />).
         </InfoCard>
-        <InfoCard icon="🧰" title="…and more" color="blue">
-          Code Interpreter and Browser sandboxes, <strong>Policy</strong> (rules on tool calls), <strong>Evaluations</strong> (online LLM-judge
-          evals), plus newer pieces like a managed harness. It evolves fast, so check the docs.
+        <InfoCard icon="🧰" title="Policy, Evaluations & sandboxes" color="blue">
+          <strong>Policy</strong> (GA March 2026) checks every tool call at the Gateway against rules you write, outside the agent’s code.{' '}
+          <strong>Evaluations</strong> (GA March 2026) scores sampled live traces with LLM judges. Plus Code Interpreter and Browser sandboxes.
+          It evolves fast, so check the release notes.
         </InfoCard>
       </CardGrid>
+      <h3>Lazy tool loading at scale: Gateway semantic search</h3>
+      <p>
+        Put 300 tools in a prompt and you pay for thousands of tokens of schemas on every call, and the model picks the wrong tool more often
+        (<PostLink to="tools-and-mcp" /> covers why). The fix is to load tools lazily: give the model only the handful that match the task. If
+        you create an AgentCore Gateway with semantic search enabled (it can only be turned on at creation), the gateway exposes a built-in
+        tool, <code>x_amz_bedrock_agentcore_search</code>. Call it with the user’s request and it returns the most relevant tool definitions.
+      </p>
+      <CodeBlock code={C.gatewaySearch} lang="python" title="tool_search.py" />
+      <Callout type="tip">
+        The same pattern works without AgentCore: Anthropic’s API has a tool-search tool with deferred loading, and you can embed tool
+        descriptions in your own vector index. The point is architectural: the <em>tool catalogue</em> can grow without the <em>prompt</em>{' '}
+        growing.
+      </Callout>
       <h3>Deploying our agent to AgentCore Runtime</h3>
       <p>
         The container contract is tiny: listen on port <strong>8080</strong>, accept <code>POST /invocations</code>, answer <code>GET /ping</code>.
@@ -443,8 +704,8 @@ export default function Post() {
         caption="A common hybrid: the web API on ECS (or even a VPS) calls an agent hosted on AgentCore Runtime."
       />
       <Callout type="warn">
-        AgentCore moved quickly through 2025–2026: new CLIs, new components, renamed commands. Treat the commands above as the shape of the
-        workflow, and check the <a href="https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/">developer guide</a> for the exact current
+        AgentCore moved quickly through 2025–2026: new CLIs, new components (Policy and Evaluations went GA, Runtime and Gateway gained VPC
+        egress, Gateway gained per-user MCP sessions), renamed commands. Treat the commands above as the shape of the workflow, and check the <a href="https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/">developer guide</a> for the exact current
         syntax before you run them.
       </Callout>
 
@@ -457,15 +718,80 @@ export default function Post() {
         ]}
       />
 
+      <Section id="production-checklist" emoji="✅">
+        Production best practices
+      </Section>
+      <p>Everything above, as a checklist you can walk through before (and after) launch.</p>
+      <BestPractices
+        groups={[
+          {
+            label: 'Identity & secrets',
+            icon: '🔑',
+            items: [
+              { level: 'must', title: 'No long-lived AWS keys anywhere', detail: <>CI uses GitHub OIDC with a trust policy pinned to repo + environment; humans use IAM Identity Center. Delete any IAM user access keys you find.</> },
+              { level: 'must', title: 'Tiny task role, scoped to resources', detail: <>The task role is what a prompt-injected agent can use. Name exact model ARNs, buckets and queues; never <code>*</code> or AdministratorAccess. See <PostLink to="security-and-guardrails" />.</> },
+              { level: 'must', title: 'Secrets in Secrets Manager, injected at task start', detail: <>Never in images, task-definition <code>environment</code>, or git. Rotate DB passwords automatically; redeploy after rotating API keys.</> },
+              { level: 'do', title: 'Separate AWS accounts for staging and prod', detail: <>With AWS Organizations and SCPs, a staging mistake physically can’t reach prod data or prod LLM budgets.</> },
+              { level: 'do', title: 'Turn on CloudTrail, GuardDuty and Access Analyzer', detail: <>Audit what agents’ roles actually did, detect compromised tasks, and trim permissions that are never used.</> },
+            ],
+          },
+          {
+            label: 'Network & edge',
+            icon: '🌐',
+            items: [
+              { level: 'must', title: 'Only the ALB is public', detail: <>Tasks and databases in private subnets; security groups allow ALB → tasks → DB and nothing else.</> },
+              { level: 'must', title: 'ALB idle timeout sized for streams', detail: <>Raise from 60 s to 300+ s (max 4000 s) and send SSE heartbeats every ~15 s. CloudFront in front has its own origin timeouts; heartbeats keep both happy.</> },
+              { level: 'do', title: 'Egress allowlist for agents', detail: <>DNS Firewall or Network Firewall so tasks can reach only the LLM API and the tools you approve. It limits exfiltration even when a prompt injection gets through.</> },
+              { level: 'do', title: 'VPC endpoints: S3 always, Bedrock when “private” is required', detail: <>The S3 gateway endpoint is free. Interface endpoints cost per hour per AZ, so add them for compliance or high traffic, not by reflex.</> },
+              { level: 'do', title: 'AWS WAF with rate-based rules', detail: <>Stops floods before they cost tokens. Set <code>SizeRestrictions_BODY</code> to Count so long prompts aren’t blocked.</> },
+            ],
+          },
+          {
+            label: 'Compute, workers & deploys',
+            icon: '🚢',
+            items: [
+              { level: 'must', title: 'Long runs go to SQS workers, not HTTP', detail: <>Visibility timeout + heartbeats, a DLQ with an alarm, and idempotent, checkpointed steps (<PostLink to="production-architecture" />).</> },
+              { level: 'must', title: 'Deployment circuit breaker with rollback', detail: <>On every ECS service. Use ECS’s built-in canary/linear strategy with alarm-based rollback for prod.</> },
+              { level: 'do', title: 'Scale workers on queue backlog, not CPU', detail: <>Agent tasks idle on I/O; scale on <code>ApproximateNumberOfMessagesVisible</code> or backlog per task. Keep at least 2 API tasks across AZs.</> },
+              { level: 'do', title: 'Protect in-flight runs from scale-in', detail: <>Workers set ECS task scale-in protection while a run is active and clear it when done.</> },
+              { level: 'do', title: 'Graviton + Fargate Spot for workers', detail: <>ARM is cheaper for the same work; Spot is much cheaper for workers that checkpoint and handle SIGTERM.</> },
+              { level: 'avoid', title: 'Mutable image tags and “latest” in prod', detail: <>Use immutable SHA tags in ECR, enable enhanced (continuous) scanning, and add a lifecycle policy to expire old images.</> },
+            ],
+          },
+          {
+            label: 'Data, models & cost',
+            icon: '💸',
+            items: [
+              { level: 'must', title: 'Multi-AZ database with tested restores', detail: <>PITR backups, deletion protection, a final snapshot on delete, and an actual restore drill. RDS Proxy if many tasks connect.</> },
+              { level: 'must', title: 'Budgets and anomaly alerts on day one', detail: <>Plus per-tenant caps in the app (<PostLink to="optimization" />), because billing data lags by hours.</> },
+              { level: 'do', title: 'Request Bedrock quota increases before launch', detail: <>Load-test, alarm on throttles, use a cross-region inference profile for headroom, and keep model IDs in config behind the eval gate.</> },
+              { level: 'do', title: 'Tag LLM spend per app/tenant', detail: <>Application inference profiles with cost allocation tags give each workload its own line in Cost Explorer.</> },
+              { level: 'avoid', title: 'Invocation logs without a data policy', detail: <>Prompt/response logs are user data: KMS encryption, retention limits and tight read access, or leave them off.</> },
+            ],
+          },
+          {
+            label: 'Observability & change',
+            icon: '🔭',
+            items: [
+              { level: 'must', title: 'OpenTelemetry traces end to end', detail: <>ADOT or upstream OTel, not the X-Ray SDK (maintenance mode since Feb 2026). One trace per run across API → queue → worker → LLM → tools (<PostLink to="observability" />).</> },
+              { level: 'do', title: 'Agent-specific alarms', detail: <>Throttles, TTFT p95, oldest-message age, DLQ depth, spend per hour and online eval score, not just 5xx.</> },
+              { level: 'do', title: 'Everything as code, staging = prod', detail: <>CDK or Terraform in git, same stack with different parameters, and eval-gated CI/CD (<PostLink to="evaluation" />).</> },
+              { level: 'avoid', title: 'Hundreds of tool schemas in every prompt', detail: <>Load tools lazily: AgentCore Gateway semantic search or your own tool index returns only the relevant few (<PostLink to="tools-and-mcp" />).</> },
+            ],
+          },
+        ]}
+      />
+
       <KeyTakeaways
         items={[
           'For a containerised agent, ECS on Fargate behind an ALB is the sensible default. AgentCore Runtime is the agent-native alternative. App Runner is closed to new customers.',
-          'VPC basics: only the ALB is public; tasks and the database live in private subnets; security groups allow ALB → tasks → DB and nothing else.',
-          'Secrets live in Secrets Manager and are injected at task start. Two roles: the execution role (pull image, read secrets) and the task role (what your agent code may do, so keep it tiny).',
-          'Agent-specific settings: ALB idle timeout ≥ 300 s, SSE heartbeats, /health checks, deregistration delay, stopTimeout, and autoscaling on requests, not just CPU.',
-          'Write it as code (CDK/Terraform), and make staging identical to prod.',
-          'CI/CD with OIDC: no stored AWS keys. test → offline evals → build → ECR → staging → live evals → approve → canary with alarm rollback.',
-          'Infra for a small agent is ~$150/month on AWS (illustrative) vs ~$10–15 on a VPS. LLM tokens are usually the bigger bill.',
+          'VPC basics: only the ALB is public; tasks and the database live in private subnets. Add the free S3 endpoint, a Bedrock PrivateLink endpoint when “private only” is required, and an egress allowlist so a hijacked agent can’t phone home.',
+          'Secrets in Secrets Manager, injected at task start. Two roles: the execution role (pull image, read secrets) and the task role (what your agent may do, so keep it tiny). No long-lived keys: OIDC for CI, Identity Center for people.',
+          'Streaming chat stays on the ALB (idle timeout ≥ 300 s + heartbeats). Long runs become SQS jobs on a worker service that scales on backlog, protects in-flight tasks from scale-in, uses a DLQ, and can run on Fargate Spot.',
+          'Production data needs Multi-AZ, point-in-time backups you have actually restored, and RDS Proxy when many tasks connect.',
+          'Instrument with OpenTelemetry (ADOT), since the X-Ray SDK is in maintenance mode. Alarm on throttles, TTFT, queue age, DLQ depth, spend and eval score.',
+          'On Bedrock: raise quotas before launch, use cross-region inference profiles, pick service tiers per workload, and tag spend with application inference profiles. Budgets and anomaly detection on day one.',
+          'CI/CD: test → offline evals → build → ECR → staging → live evals → approve → ECS canary with alarm rollback, all as code (CDK/Terraform).',
         ]}
       />
 
@@ -473,15 +799,19 @@ export default function Post() {
         Further reading
       </Section>
       <ul>
-        <li><a href="https://docs.aws.amazon.com/AmazonECS/latest/developerguide/AWS_Fargate.html">Amazon ECS on AWS Fargate</a> · <a href="https://docs.aws.amazon.com/AmazonECS/latest/developerguide/deployment-type-blue-green.html">ECS blue/green deployments</a> · <a href="https://docs.aws.amazon.com/AmazonECS/latest/developerguide/deployment-type-linear.html">linear & canary</a></li>
+        <li><a href="https://docs.aws.amazon.com/AmazonECS/latest/developerguide/AWS_Fargate.html">Amazon ECS on AWS Fargate</a> · <a href="https://docs.aws.amazon.com/AmazonECS/latest/developerguide/deployment-type-blue-green.html">ECS blue/green deployments</a> · <a href="https://aws.amazon.com/blogs/containers/gradual-deployments-in-amazon-ecs-with-linear-and-canary-strategies">linear & canary strategies</a> · <a href="https://docs.aws.amazon.com/AmazonECS/latest/developerguide/deployment-circuit-breaker.html">deployment circuit breaker</a></li>
+        <li><a href="https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task-scale-in-protection.html">ECS task scale-in protection</a> · <a href="https://docs.aws.amazon.com/cdk/api/v2/python/aws_cdk.aws_ecs_patterns/QueueProcessingFargateService.html">CDK QueueProcessingFargateService</a> · <a href="https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-visibility-timeout.html">SQS visibility timeout</a> · <a href="https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-dead-letter-queues.html">dead-letter queues</a></li>
         <li><a href="https://docs.aws.amazon.com/AmazonECS/latest/developerguide/secrets-envvar-secrets-manager.html">Passing Secrets Manager secrets to ECS</a> · <a href="https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task_execution_IAM_role.html">Task execution role</a> · <a href="https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task-iam-roles.html">Task role</a></li>
-        <li><a href="https://docs.aws.amazon.com/elasticloadbalancing/latest/application/edit-load-balancer-attributes.html">ALB attributes (idle timeout)</a></li>
+        <li><a href="https://docs.aws.amazon.com/elasticloadbalancing/latest/application/edit-load-balancer-attributes.html">ALB attributes (idle timeout)</a> · <a href="https://docs.aws.amazon.com/vpc/latest/privatelink/what-is-privatelink.html">AWS PrivateLink</a> · <a href="https://docs.aws.amazon.com/bedrock/latest/userguide/vpc-interface-endpoints.html">Bedrock interface endpoints</a> · <a href="https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver-dns-firewall.html">Route 53 Resolver DNS Firewall</a></li>
+        <li><a href="https://docs.aws.amazon.com/waf/latest/developerguide/aws-managed-rule-groups-baseline.html">AWS WAF baseline managed rule groups</a> · <a href="https://docs.aws.amazon.com/waf/latest/developerguide/waf-rule-statement-type-rate-based.html">rate-based rules</a></li>
+        <li><a href="https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Concepts.MultiAZ.html">RDS Multi-AZ</a> · <a href="https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/rds-proxy.html">RDS Proxy</a> · <a href="https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_PIT.html">point-in-time recovery</a></li>
+        <li><a href="https://docs.aws.amazon.com/xray/latest/devguide/xray-sdk-migration.html">Migrating from X-Ray SDK to OpenTelemetry</a> · <a href="https://aws-otel.github.io/docs/introduction">AWS Distro for OpenTelemetry</a></li>
+        <li><a href="https://docs.aws.amazon.com/bedrock/latest/userguide/cross-region-inference.html">Bedrock cross-region inference</a> · <a href="https://docs.aws.amazon.com/bedrock/latest/userguide/service-tiers-inference.html">Bedrock service tiers</a> · <a href="https://docs.aws.amazon.com/bedrock/latest/userguide/cost-mgmt-application-inference-profiles.html">application inference profiles for cost</a> · <a href="https://docs.aws.amazon.com/bedrock/latest/userguide/quotas.html">Bedrock quotas</a></li>
         <li><a href="https://docs.github.com/en/actions/security-for-github-actions/security-hardening-your-deployments/configuring-openid-connect-in-amazon-web-services">GitHub: Configuring OIDC in AWS</a> · <a href="https://github.com/aws-actions/configure-aws-credentials">aws-actions/configure-aws-credentials</a> · <a href="https://github.com/aws-actions/amazon-ecs-deploy-task-definition">amazon-ecs-deploy-task-definition</a></li>
         <li><a href="https://docs.aws.amazon.com/cdk/api/v2/python/aws_cdk.aws_ecs_patterns/ApplicationLoadBalancedFargateService.html">CDK: ApplicationLoadBalancedFargateService</a></li>
-        <li><a href="https://docs.aws.amazon.com/lambda/latest/dg/configuration-response-streaming.html">Lambda response streaming</a> · <a href="https://github.com/aws/aws-lambda-web-adapter">Lambda Web Adapter</a></li>
-        <li><a href="https://docs.aws.amazon.com/apprunner/latest/dg/apprunner-availability-change.html">App Runner availability change</a></li>
-        <li><a href="https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/">Bedrock AgentCore developer guide</a> · <a href="https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-http-protocol-contract.html">Runtime HTTP contract</a> · <a href="https://github.com/aws/agentcore-cli">AgentCore CLI</a> · <a href="https://aws.amazon.com/bedrock/agentcore/pricing/">AgentCore pricing</a></li>
-        <li><a href="https://aws.amazon.com/fargate/pricing/">Fargate pricing</a> · <a href="https://aws.amazon.com/vpc/pricing/">VPC/NAT pricing</a> · <a href="https://calculator.aws/">AWS Pricing Calculator</a></li>
+        <li><a href="https://docs.aws.amazon.com/lambda/latest/dg/configuration-response-streaming.html">Lambda response streaming</a> · <a href="https://github.com/aws/aws-lambda-web-adapter">Lambda Web Adapter</a> · <a href="https://docs.aws.amazon.com/apprunner/latest/dg/apprunner-availability-change.html">App Runner availability change</a></li>
+        <li><a href="https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/">Bedrock AgentCore developer guide</a> · <a href="https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/release-notes.html">release notes</a> · <a href="https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway-using-mcp-semantic-search.html">Gateway semantic tool search</a> · <a href="https://aws.amazon.com/about-aws/whats-new/2026/03/policy-amazon-bedrock-agentcore-generally-available">Policy GA</a> · <a href="https://aws.amazon.com/about-aws/whats-new/2026/03/agentcore-evaluations-generally-available">Evaluations GA</a></li>
+        <li><a href="https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-managing-costs.html">AWS Budgets</a> · <a href="https://docs.aws.amazon.com/cost-management/latest/userguide/manage-ad.html">Cost Anomaly Detection</a> · <a href="https://aws.amazon.com/fargate/pricing/">Fargate pricing</a> · <a href="https://aws.amazon.com/vpc/pricing/">VPC/NAT pricing</a> · <a href="https://aws.amazon.com/privatelink/pricing/">PrivateLink pricing</a> · <a href="https://calculator.aws/">AWS Pricing Calculator</a></li>
       </ul>
 
       <p>

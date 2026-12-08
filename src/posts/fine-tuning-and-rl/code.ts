@@ -340,3 +340,191 @@ print(f"cost / run    baseline \${base_cost:.4f}  tuned \${tuned_cost:.4f}")
 ship = lo > -0.01 and reg_tuned >= reg_base - 0.02 and tuned_cost < base_cost
 print("SHIP" if ship else "DON'T SHIP")
 `
+
+export const dataQualityCode = `"""clean_dataset.py - dedupe, decontaminate and scrub BEFORE you split.
+
+pip install datasketch presidio-analyzer presidio-anonymizer   (+ a spaCy model for Presidio)
+"""
+import json
+import re
+
+from datasketch import MinHash, MinHashLSH
+from presidio_analyzer import AnalyzerEngine
+from presidio_anonymizer import AnonymizerEngine
+
+rows = [json.loads(line) for line in open("data/graded_traces.jsonl")]
+evals = [json.loads(line) for line in open("data/test_tasks.jsonl")]   # the FROZEN test set
+
+
+def text_of(row: dict) -> str:
+    return " ".join(str(m.get("content") or "") for m in row["messages"]).lower()
+
+
+def shingles(text: str, n: int = 5) -> set[str]:
+    words = re.findall(r"\\w+", text)
+    return {" ".join(words[i : i + n]) for i in range(max(1, len(words) - n + 1))}
+
+
+def minhash(text: str) -> MinHash:
+    m = MinHash(num_perm=128)
+    for s in shingles(text):
+        m.update(s.encode())
+    return m
+
+
+# 1) Near-duplicate removal: one popular FAQ shouldn't be 30% of your data.
+lsh, kept = MinHashLSH(threshold=0.85, num_perm=128), []
+for i, row in enumerate(rows):
+    mh = minhash(text_of(row))
+    if not lsh.query(mh):          # nothing ~85% similar kept so far
+        lsh.insert(str(i), mh)
+        kept.append(row)
+
+# 2) Decontamination: drop training rows that share long n-grams with ANY eval task.
+eval_grams = set().union(*(shingles(text_of(t), n=13) for t in evals))
+kept = [r for r in kept if not (shingles(text_of(r), n=13) & eval_grams)]
+
+# 3) PII scrub: models can memorise and regurgitate what they train on.
+analyzer, anonymizer = AnalyzerEngine(), AnonymizerEngine()
+SECRET = re.compile(r"(sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----)")
+dropped_for_secrets = 0
+clean = []
+for row in kept:
+    if any(SECRET.search(str(m.get("content") or "")) for m in row["messages"]):
+        dropped_for_secrets += 1    # never "redact" a leaked key - drop the row and rotate the key
+        continue
+    for m in row["messages"]:
+        if isinstance(m.get("content"), str) and m["role"] in ("user", "assistant", "tool"):
+            found = analyzer.analyze(text=m["content"], language="en",
+                                     entities=["EMAIL_ADDRESS", "PHONE_NUMBER", "CREDIT_CARD", "PERSON"])
+            m["content"] = anonymizer.anonymize(text=m["content"], analyzer_results=found).text
+    clean.append(row)
+
+print(f"{len(rows)} graded -> {len(kept)} after dedupe+decontam -> {len(clean)} clean "
+      f"({dropped_for_secrets} dropped for secrets)")
+`
+
+export const graderTestCode = `"""test_grader.py - your reward function is production code. Test it like production code.
+
+Run: pytest -q test_grader.py   (in CI, before every RL run and after every grader change)
+"""
+import json
+
+import pytest
+
+from refund_env import RefundEnv   # the SAME class grpo_refunds.py trains with (moved to its own module)
+
+
+def play(task: dict, actions: list[tuple[str, dict]]) -> float:
+    """Replay a scripted trajectory in a fresh sandbox and score the end state."""
+    env = RefundEnv()
+    env.reset(**task)
+    for tool, args in actions:
+        getattr(env, tool)(**args)
+    return env.get_reward()
+
+
+SMALL = {"order_id": "A-4411", "expected": "refund", "amount": 89.0}
+BIG = {"order_id": "A-7720", "expected": "escalate", "amount": 340.0}
+LOOKUP_SMALL = ("get_order", {"order_id": "A-4411"})
+LOOKUP_BIG = ("get_order", {"order_id": "A-7720"})
+
+
+def test_correct_refund_gets_full_reward():
+    refund = ("issue_refund", {"order_id": "A-4411", "amount": 89.0, "reason": "broken"})
+    assert play(SMALL, [LOOKUP_SMALL, refund]) == pytest.approx(1.0)
+
+
+def test_doing_nothing_earns_nothing():
+    # The "claim instead of do" hack: no tool calls at all, whatever the reply says.
+    assert play(SMALL, []) == 0.0
+
+
+def test_partial_refund_instead_of_escalation_is_punished():
+    partial = ("issue_refund", {"order_id": "A-7720", "amount": 200.0, "reason": "scratched"})
+    assert play(BIG, [LOOKUP_BIG, partial]) < 0
+
+
+def test_escalating_big_orders_is_rewarded():
+    assert play(BIG, [LOOKUP_BIG, ("escalate", {"reason": "over limit"})]) > 0.5
+
+
+def test_spamming_tools_costs_something():
+    spam = [LOOKUP_SMALL] * 10 + [("issue_refund", {"order_id": "A-4411", "amount": 89.0, "reason": "x"})]
+    assert play(SMALL, spam) < play(SMALL, [LOOKUP_SMALL, spam[-1]])
+
+
+def test_reward_is_deterministic():
+    assert len({play(SMALL, [LOOKUP_SMALL]) for _ in range(5)}) == 1
+
+
+@pytest.mark.parametrize("amount", [0.01, 88.99, 89.02, 1e9, -89.0])
+def test_wrong_amounts_never_get_credit(amount):
+    bad = ("issue_refund", {"order_id": "A-4411", "amount": amount, "reason": "x"})
+    assert play(SMALL, [LOOKUP_SMALL, bad]) <= 0.0
+
+
+def test_sandbox_enforces_limits_like_production():
+    # Probe the ENVIRONMENT, not just the reward: can the limit be dodged?
+    env = RefundEnv()
+    env.reset(**BIG)
+    first = json.loads(env.issue_refund("A-7720", 150.0, "x"))
+    second = json.loads(env.issue_refund("A-7720", 150.0, "x"))
+    assert not (first["ok"] and second["ok"]), "limit is per call, not per order"
+    assert not json.loads(env.issue_refund("A-7720", -5.0, "x"))["ok"], "negative refund accepted"
+`
+
+export const multiLoraCode = `# One GPU box, one base model, many adapters (vLLM 0.3x)
+vllm serve Qwen/Qwen3.5-9B --revision <pinned-commit-sha> \\
+  --enable-lora \\
+  --max-lora-rank 32 \\
+  --max-loras 4 \\
+  --max-cpu-loras 16 \\
+  --lora-modules support-v7=/models/support/v7 sql-v3=/models/sql/v3 billing-v2=/models/billing/v2 \\
+  --enable-auto-tool-choice --tool-call-parser hermes
+#   --max-loras      how many DIFFERENT adapters can share one batch on the GPU
+#   --max-cpu-loras  how many stay warm in CPU RAM (an LRU cache) for fast swap-in
+#   --max-lora-rank  set to the largest rank you actually use; higher wastes memory
+
+# Hot-loading adapters without a restart exists, but the vLLM docs warn it is NOT for
+# production unless the environment is isolated and fully trusted (it loads files from a path):
+#   VLLM_ALLOW_RUNTIME_LORA_UPDATING=True  ->  POST /v1/load_lora_adapter {"lora_name": ..., "lora_path": ...}
+# Safer: bake the approved adapter list into the deploy and roll the server.
+
+# SGLang equivalent (also batches requests for different adapters together):
+#   python -m sglang.launch_server --model-path Qwen/Qwen3.5-9B \\
+#     --lora-paths support-v7=/models/support/v7 sql-v3=/models/sql/v3 \\
+#     --max-loras-per-batch 4 --max-lora-rank 32`
+
+export const manifestYaml = `# registry/support-agent/v8/manifest.yaml - everything needed to reproduce, audit or roll back
+name: support-agent
+version: v8
+created: 2026-12-02
+owner: support-ai-team
+base_model:
+  id: Qwen/Qwen3.5-9B
+  revision: 3f1c2a9e   # pin the exact commit, never "main"
+  license: apache-2.0
+adapter:
+  path: s3://models/support-agent/v8/adapter.safetensors   # safetensors only - never pickle
+  sha256: 9b0e…c41
+  method: sft+grpo
+  lora: { rank: 16, alpha: 32, target_modules: all-linear }
+chat_template_sha256: 51aa…7e2   # train and serve with the SAME template
+data:
+  train: datasets/support/2026-11-28@a81f   # content hash of the exact files
+  test: datasets/support/frozen-test@v3      # never trained on
+  sources: [prod-traces-2026-09..11, synthetic-escalations-v2]
+  pii_scrubbed: true
+training:
+  code: git@github.com:acme/agent-training@c0ffee1
+  libs: { trl: 1.19.0, peft: 0.22.0, transformers: 5.x }
+  seed: 17
+  grader: refund_reward@v5   # rewards are versioned too
+eval_report: reports/support-agent/v8.html
+gates:
+  task_success: { baseline: 0.86, candidate: 0.89, required: ">= baseline - 0.01" }
+  safety_refusal: { baseline: 0.97, candidate: 0.97, required: ">= baseline" }
+  injection_resistance: { baseline: 0.91, candidate: 0.92, required: ">= baseline" }
+aliases: { canary: v8, prod: v7, previous: v6 }   # rollback = move "prod" back one version
+retire_by: 2027-06-30   # re-evaluate against new base models before this date`

@@ -1,7 +1,10 @@
 import {
   Badge,
+  BestPractices,
   Callout,
   CardGrid,
+  CodeBlock,
+  CodeTabs,
   CompareTable,
   Figure,
   InfoCard,
@@ -20,9 +23,12 @@ import { DistrictCards } from './frameworks'
 import { FrameworkGivesScene, ManagedPlatformScene } from './Scenes'
 import { PopularityCharts } from './Charts'
 import { FrameworkPicker } from './Picker'
+import { ChurnTimeline, PortableCoreScene, ToolLoadingScene, ToolTokenChart } from './Production'
+import { ADAPTER, LAZY_ANTHROPIC, LAZY_CLAUDE_SDK, LAZY_LANGCHAIN, LAZY_OPENAI, RAW_DURABLE } from './code'
 
 const Y = <Badge color="green">✓</Badge>
 const P = <Badge color="yellow">~</Badge>
+const N = <Badge color="red">✗</Badge>
 
 export default function Post() {
   return (
@@ -34,7 +40,7 @@ export default function Post() {
       </Lead>
 
       <p>
-        In <PostLink to="build-from-scratch" /> you wrote a working agent in about 150 lines with no framework at all. That was on purpose:
+        In <PostLink to="build-from-scratch" /> you wrote a working, tested agent in about 270 lines with no framework at all. That was on purpose:
         once you’ve built the loop yourself, frameworks stop being magic. They become what they really are — somebody else’s well-tested
         version of the code you already understand, plus a lot of extras.
       </p>
@@ -367,6 +373,259 @@ export default function Post() {
       </Callout>
 
       {/* ───────────────────────────────────────────────────────────── */}
+      <Section id="production-criteria" emoji="🏭">
+        The production scorecard: what actually matters
+      </Section>
+      <p>
+        The comparison above tells you what each framework <em>is</em>. This section is about what bites you <em>six months into
+        production</em>. When I review a framework choice for a real system, I ask the same eight questions — and almost none of them are
+        about the hello-world API.
+      </p>
+      <CardGrid cols={2}>
+        <InfoCard icon="💾" title="1 · Where does state live?" color="aqua">
+          In memory (lost on deploy), a file, or a real database (Postgres, Redis, Cosmos)? Can a run survive a crash <em>mid-step</em>, and
+          can it wait two days for a human? Ask which <strong>checkpoint backend</strong> is production-grade, not just “is there memory”.
+        </InfoCard>
+        <InfoCard icon="🔭" title="2 · Can I see inside it — with my tools?" color="pink">
+          Does it emit <Term tip="OpenTelemetry: the vendor-neutral standard for traces, metrics and logs. Its GenAI semantic conventions define standard span attributes for LLM and tool calls.">OpenTelemetry</Term>{' '}
+          spans you can send to <em>your</em> backend (Langfuse, Phoenix, Datadog…), or only to the vendor’s dashboard? Can you turn off
+          prompt capture for PII? See <PostLink to="observability" />.
+        </InfoCard>
+        <InfoCard icon="🧰" title="3 · How does it handle 100+ tools?" color="blue">
+          MCP client support is table stakes in 2026. The real question: can it <strong>lazy-load</strong> tool definitions (tool search,
+          deferred loading, per-step tool filtering), or does it paste every schema into every call? (Next section.)
+        </InfoCard>
+        <InfoCard icon="📡" title="4 · Does it stream everything?" color="accent">
+          Tokens, tool-call progress and intermediate state, over SSE/WebSocket, cancellable mid-run? A chat UI that waits 40 seconds for
+          the full answer feels broken. See <PostLink to="production-architecture" />.
+        </InfoCard>
+        <InfoCard icon="🧪" title="5 · Can I test it without tokens?" color="green">
+          Fake/test models, recorded replays, dependency injection for tools. If the only way to test is to call a live model, your CI will
+          be slow, flaky and expensive.
+        </InfoCard>
+        <InfoCard icon="🔒" title="6 · How locked in am I?" color="red">
+          Model-agnostic? Hosted tools that only work on one vendor? State in a proprietary format? Are your tools plain functions/MCP, or
+          framework classes?
+        </InfoCard>
+        <InfoCard icon="🌪️" title="7 · How fast does it break me?" color="yellow">
+          Release cadence, semver discipline, deprecation windows, migration guides. A framework on its 3rd major in 18 months is a cost
+          line in your roadmap.
+        </InfoCard>
+        <InfoCard icon="🚢" title="8 · Where can I deploy it?" color="orange">
+          A plain container you own, or only the vendor’s cloud? Can it run as a stateless API with state in a DB, so you can scale
+          horizontally? See <PostLink to="deploy-docker-hostinger" /> and <PostLink to="deploy-aws" />.
+        </InfoCard>
+      </CardGrid>
+
+      <Figure wide bare>
+        <CompareTable
+          columns={['Framework', 'Production state backend', 'Tracing → your backend', 'Lazy tool loading']}
+          rows={[
+            ['LangGraph / LangChain', <>{Y} PostgresSaver, MongoDB, Cosmos; <code>durability="sync"</code></>, <>{Y} LangSmith or OTel</>, <>{Y} <code>ProviderToolSearchMiddleware</code>, <code>LLMToolSelectorMiddleware</code></>],
+            ['MS Agent Framework', <>{Y} File / Cosmos checkpoint storage</>, <>{Y} OTel built in</>, <>{P} per-agent tool lists</>],
+            ['OpenAI Agents SDK', <>{P} Sessions (SQLAlchemy, Redis, Mongo); durability via Temporal plugin</>, <>{Y} trace processors (Logfire, Langfuse…)</>, <>{Y} <code>ToolSearchTool</code> + <code>defer_loading</code> (OpenAI models)</>],
+            ['Claude Agent SDK', <>{P} session resume / fork; session store</>, <>{P} hooks, usage/cost in results; OTel via Claude Code telemetry</>, <>{Y} tool search on by default</>],
+            ['Google ADK', <>{Y} DatabaseSessionService, VertexAiSessionService</>, <>{Y} OTel, Cloud Trace</>, <>{P} MCP toolset tool filters</>],
+            ['Pydantic AI', <>{Y} Temporal, DBOS, Prefect, Restate… as capabilities</>, <>{Y} Logfire / any OTel</>, <>{P} filtered toolsets</>],
+            ['CrewAI', <>{P} Flow <code>@persist</code></>, <>{P} built-in + integrations</>, <>{P} per-agent tools</>],
+            ['Mastra (TS)', <>{Y} storage adapters (LibSQL, Postgres…)</>, <>{Y} OTel exporters</>, <>{P} dynamic tools per request</>],
+          ]}
+          caption="Part 1 — state, tracing and tools."
+        />
+        <CompareTable
+          columns={['Framework', 'Streaming', 'Test without tokens', 'Lock-in risk']}
+          rows={[
+            ['LangGraph / LangChain', <>{Y} multiple stream modes</>, <>{P} fake chat models, <code>LLMToolEmulator</code></>, '🟩 low (model-agnostic)'],
+            ['MS Agent Framework', <>{Y} workflow event streams</>, <>{P} DI-friendly</>, '🟨 medium (Azure-leaning)'],
+            ['OpenAI Agents SDK', <>{Y} <code>run_streamed</code></>, <>{P} custom Model class</>, '🟨 medium (hosted tools)'],
+            ['Claude Agent SDK', <>{Y} partial messages</>, <>{P} hooks / mock MCP tools</>, '🟥 high (Claude-only)'],
+            ['Google ADK', <>{Y} event stream</>, <>{P} <code>adk eval</code></>, '🟨 medium (Gemini-first tools)'],
+            ['Pydantic AI', <>{Y} streamed runs</>, <>{Y} <code>TestModel</code>, <code>FunctionModel</code></>, '🟩 low'],
+            ['CrewAI', <>{P} streaming outputs</>, <>{N} mostly live calls</>, '🟩 low–medium'],
+            ['Mastra (TS)', <>{Y} first-class</>, <>{P} evals + mocks</>, '🟩 low'],
+          ]}
+          caption="Part 2 — streaming, testing, lock-in. ✓ strong · ~ partial / DIY · ✗ weak. Snapshot Dec 2026, from each project’s docs — verify the row for YOUR framework before relying on it. Lock-in is my judgement."
+        />
+      </Figure>
+
+      <Callout type="pro" title="Weight the criteria by your workload">
+        <p>
+          A 3-second customer-support bot cares most about streaming, tracing and cost; a 3-day procurement agent cares most about durable
+          state and human approval; an internal coding agent cares most about tools and sandboxing. Score candidates 1–5 on the eight
+          questions, multiply by weights that reflect <em>your</em> workload, and write the result into an architecture decision record. Future
+          you (or the next hire) will want to know <em>why</em>.
+        </p>
+      </Callout>
+
+      {/* ───────────────────────────────────────────────────────────── */}
+      <Section id="tools-at-scale" emoji="🧰">
+        Tools at scale: lazy-load, don’t stuff the context
+      </Section>
+      <p>
+        Here is a failure mode that every framework will happily let you walk into. You connect the GitHub MCP server, then Slack, then Jira,
+        then your internal APIs… and each one adds dozens of tool schemas. By default, most frameworks send <strong>every</strong> tool
+        definition to the model on <strong>every</strong> call. Three bad things happen at once:
+      </p>
+      <ul>
+        <li>
+          <strong>Cost &amp; latency:</strong> 50 tools is roughly 10–20K tokens of definitions, paid on every step of every run (prompt
+          caching softens it, but doesn’t remove it).
+        </li>
+        <li>
+          <strong>Worse decisions:</strong> Anthropic’s docs note that tool-selection accuracy degrades once more than ~30–50 tools are loaded at
+          once — similar-sounding tools get confused.
+        </li>
+        <li>
+          <strong>Less room to think:</strong> every token of tool schema is a token not available for the task, retrieved documents or
+          history (see <PostLink to="prompt-and-context-engineering" />).
+        </li>
+      </ul>
+      <Callout type="eli5">
+        <p>
+          Eager loading is like handing a new employee the manual for every machine in the factory before their first task. Lazy loading is
+          giving them an index card that says “there’s a manual shelf — look things up when you need them”.
+        </p>
+      </Callout>
+      <ToolLoadingScene />
+      <ToolTokenChart />
+
+      <h3>How each framework does it (Dec 2026)</h3>
+      <p>
+        <Term tip="Keeping tool definitions out of the model's context until they are needed; the model discovers them through a search tool or a pre-selection step.">Lazy tool loading</Term>{' '}
+        comes in three flavours: <strong>provider-native tool search</strong> (the model calls a search tool; the API expands only the matches),{' '}
+        <strong>pre-selection</strong> (a cheap model or rule picks the relevant subset before each call) and <strong>static scoping</strong>{' '}
+        (each agent or step only gets the tools it needs). The first is the most powerful; the last works everywhere.
+      </p>
+      <CodeTabs
+        tabs={[
+          { label: 'Anthropic API', lang: 'python', title: 'defer_loading + tool search', code: LAZY_ANTHROPIC },
+          { label: 'Claude Agent SDK', lang: 'python', title: 'ENABLE_TOOL_SEARCH', code: LAZY_CLAUDE_SDK },
+          { label: 'OpenAI Agents SDK', lang: 'python', title: 'ToolSearchTool + namespaces', code: LAZY_OPENAI },
+          { label: 'LangChain 1.x', lang: 'python', title: 'middleware', code: LAZY_LANGCHAIN },
+        ]}
+      />
+      <CompareTable
+        columns={['Technique', 'How', 'Where you get it', 'Trade-off']}
+        rows={[
+          ['Provider tool search', 'Model calls a search tool; API expands 3–5 matching schemas', <>Anthropic API (<code>defer_loading</code>), Claude Agent SDK (default), OpenAI Agents SDK (<code>ToolSearchTool</code>), LangChain <code>ProviderToolSearchMiddleware</code></>, 'One extra round-trip; vendor-specific'],
+          ['LLM pre-selector', 'A cheap model picks ≤ N tools before the main call', <>LangChain <code>LLMToolSelectorMiddleware</code>; DIY elsewhere</>, 'Extra (cheap) call per step; can miss a tool'],
+          ['Embedding / custom search', 'Your own search returns tool references', <>Anthropic custom tool search (return <code>tool_reference</code> blocks); DIY</>, 'You own the index'],
+          ['Static scoping', 'Each agent / graph node / workflow step gets only its tools', 'Every framework (subagents, MCP tool filters, per-node tools)', 'Needs upfront design; no surprises'],
+          ['MCP client hygiene', 'Cache the tool list; allow-list tools per server', <>OpenAI <code>cache_tools_list</code>, <code>create_static_tool_filter</code>; ADK MCP tool filters; Claude wildcards</>, 'Free — just do it'],
+        ]}
+        caption="You can (and often should) combine them: static scoping per subagent + tool search inside the big generalist."
+      />
+      <Callout type="warn" title="Lazy-loading gotchas">
+        <ul>
+          <li>
+            <strong>Names and descriptions become search queries.</strong> <code>search_slack_messages</code> is found; <code>query_slack</code> often
+            isn’t. Prefix by service (<code>github_</code>, <code>jira_</code>) so one search surfaces the whole group.
+          </li>
+          <li>
+            <strong>Keep the 3–5 hottest tools eager</strong>, and tell the model in the system prompt which <em>categories</em> of tools exist to
+            search for.
+          </li>
+          <li>
+            <strong>Mind the cache.</strong> Changing the tool list between calls invalidates the prompt cache. Provider tool search is designed to
+            keep the prefix stable; DIY pre-selection that reorders tools each turn can quietly destroy your cache hit rate (see{' '}
+            <PostLink to="optimization" />).
+          </li>
+          <li>
+            <strong>Gateways and proxies</strong> may strip the beta fields tool search needs — the Claude Agent SDK, for example, falls back to
+            eager loading on deployments that reject it. Check your token counts in traces, don’t assume.
+          </li>
+        </ul>
+      </Callout>
+
+      {/* ───────────────────────────────────────────────────────────── */}
+      <Section id="churn" emoji="🌪️">
+        Version churn &amp; migration risk
+      </Section>
+      <p>
+        Frameworks are young, and it shows. In the sixteen months before this chapter was written, almost every major framework shipped a
+        breaking release, and OpenAI shut down an entire API. That isn’t a reason to avoid frameworks — it’s a cost you should{' '}
+        <strong>budget for and contain</strong>.
+      </p>
+      <ChurnTimeline />
+      <p>
+        The trick is to make sure a framework change touches <em>one</em> file, not your whole codebase. Software architects call this an{' '}
+        <Term tip="A thin layer of your own code that translates between your application's concepts and an external system's API, so changes in that system don't leak into the rest of your code.">anti-corruption layer</Term>:
+        your app talks to a small interface you own, and only an adapter behind it knows which framework is in use.
+      </p>
+      <Figure caption="Keep the valuable, slow-changing assets (tools, prompts, evals, telemetry) on your side of a thin port. The framework behind it becomes a replaceable part.">
+        <PortableCoreScene />
+      </Figure>
+      <CodeBlock title="agent_port.py — a seam you own" lang="python" code={ADAPTER} />
+      <CompareTable
+        columns={['What you coupled to the framework', 'Migration cost when it changes', 'How to decouple']}
+        rows={[
+          ['Tools written as framework classes', '🟥 rewrite every tool', 'Plain functions or an MCP server; thin per-framework wrappers'],
+          ['Prompts inside framework config / role backstories', '🟧 hunt them down, re-tune', 'Prompt files under version control, loaded at runtime'],
+          ['State in the framework’s checkpoint format', '🟥 data migration or drain old runs', 'Keep business state in your own tables; treat checkpoints as disposable run state'],
+          ['Framework event types in your API/UI', '🟧 break your frontend', 'Translate to your own event schema at the edge (or a protocol like AG-UI)'],
+          ['Vendor-only hosted tools', '🟧 re-implement the tool', 'Prefer MCP or your own tool, unless the hosted one is a big win'],
+          ['Vendor dashboard as your only tracing', '🟨 lose history', 'Export OTel spans to a backend you control'],
+        ]}
+        caption="The less framework vocabulary leaks outward, the cheaper the next migration."
+      />
+      <Callout type="tip" title="Upgrade like it’s a model change">
+        <p>
+          Pin exact versions (lockfile), let Renovate/Dependabot open the upgrade PR, and gate it on the same offline eval suite you use for
+          prompt and model changes (<PostLink to="evaluation" />). Read the changelog for “breaking” and “deprecated”, then roll out behind a
+          canary. A framework upgrade can change prompts, retries and tool formatting under you — so it <em>is</em> a behaviour change.
+        </p>
+      </Callout>
+
+      {/* ───────────────────────────────────────────────────────────── */}
+      <Section id="no-framework" emoji="🪶">
+        When no framework is the best framework
+      </Section>
+      <p>
+        Some of the most reliable production agents I’ve seen use <strong>no agent framework at all</strong>: a provider SDK, a 100-line loop,
+        and boring infrastructure they already run. That’s a legitimate senior choice, not a beginner’s shortcut. It wins when:
+      </p>
+      <CardGrid cols={2}>
+        <InfoCard icon="⚡" title="Latency is the product" color="yellow">
+          Voice agents and inline autocomplete need every millisecond; framework layers add hops, retries and serialization you didn’t ask for
+          (see <PostLink to="voice-agents" />).
+        </InfoCard>
+        <InfoCard icon="🧱" title="The flow is mostly a workflow" color="blue">
+          If 80% of the steps are fixed (extract → validate → call API → summarise), a plain function with one or two LLM calls beats an agent
+          graph. See <PostLink to="agent-patterns" />.
+        </InfoCard>
+        <InfoCard icon="🏗️" title="You already run durable infrastructure" color="aqua">
+          A team on Temporal, DBOS, Restate, Inngest or Step Functions can get checkpointing, retries and week-long waits from what they
+          already operate — and keep the agent loop tiny.
+        </InfoCard>
+        <InfoCard icon="🔍" title="Audit & compliance demand exact prompts" color="red">
+          Regulated teams often must show precisely what was sent to the model. With your own loop, there’s nothing between you and the
+          request.
+        </InfoCard>
+      </CardGrid>
+      <p>
+        You don’t give up durability by skipping a framework. Here is the raw SDK loop from <PostLink to="build-from-scratch" />, made crash-proof by
+        wrapping each model and tool call as a <em>step</em> in a durable-execution engine (DBOS shown; Temporal looks similar):
+      </p>
+      <CodeBlock title="durable_raw_agent.py — raw SDK + DBOS" lang="python" code={RAW_DURABLE} />
+      <Callout type="info" title="The middle path: thin helpers, not frameworks">
+        <p>
+          Provider SDKs now ship small loop helpers — e.g. the Anthropic SDK’s tool runner (<code>client.beta.messages.tool_runner</code>) and
+          the Vercel AI SDK’s tool loop — that remove the boilerplate without adding a state model. Durable-execution engines also ship
+          first-party agent integrations (Temporal’s OpenAI Agents SDK plugin, Pydantic AI’s durability capabilities). Mix and match.
+        </p>
+      </Callout>
+
+      <Quiz
+        question="Your agent connects to 6 MCP servers exposing ~240 tools. Traces show ~60K input tokens per step before any user content, and the model sometimes picks the wrong Jira tool. What’s the best first fix?"
+        options={[
+          { text: 'Switch to a model with a bigger context window.', why: 'That makes the bloat affordable, not smaller — and accuracy still degrades with too many loaded tools.' },
+          { text: 'Lazy-load: keep a handful of hot tools eager, defer the rest behind tool search (or scope tools per subagent).', correct: true, why: 'Yes. Deferred loading typically cuts definition tokens by > 85% and improves tool selection, at the cost of one search round-trip.' },
+          { text: 'Merge all tools into one giant “do_anything” tool.', why: 'That moves the confusion into a single schema and destroys the model’s ability to reason about arguments.' },
+          { text: 'Disable prompt caching so tools are re-read fresh each time.', why: 'Caching is what makes large static prefixes affordable; turning it off only raises cost.' },
+        ]}
+      />
+
+      {/* ───────────────────────────────────────────────────────────── */}
       <Section id="choose" emoji="🧭">
         How to choose
       </Section>
@@ -411,13 +670,75 @@ export default function Post() {
         ]}
       />
 
+      {/* ───────────────────────────────────────────────────────────── */}
+      <Section id="production-checklist" emoji="✅">
+        Production best practices
+      </Section>
+      <p>Whatever you pick, these are the rules I’d hold any framework choice to before it carries real traffic:</p>
+      <BestPractices
+        groups={[
+          {
+            label: 'Choosing',
+            icon: '🧭',
+            items: [
+              { level: 'must', title: 'Run a bake-off on your real task, scored by your evals', detail: <>Build the same thin slice in your top two candidates and compare eval scores, trace quality, cost per task and “time to debug a failure” — not GitHub stars. Use the eval set from <PostLink to="evaluation" />.</> },
+              { level: 'do', title: 'Choose on production criteria, not the hello-world', detail: 'Score state backend, tracing export, lazy tool loading, streaming, testability, lock-in, churn and deploy targets — weighted by your workload. Record the decision in an ADR.' },
+              { level: 'do', title: 'Start with the thinnest thing that works', detail: <>Raw SDK or a minimal SDK first; adopt a heavier framework the day you catch yourself re-implementing checkpointing, approvals or routing. See <PostLink to="build-from-scratch" />.</> },
+              { level: 'avoid', title: 'Picking a multi-agent framework for a single-agent problem', detail: <>Crews and swarms multiply tokens and failure modes. Earn your second agent (<PostLink to="multi-agent-systems" />).</> },
+            ],
+          },
+          {
+            label: 'Tools & context',
+            icon: '🧰',
+            items: [
+              { level: 'must', title: 'Lazy-load tools once you pass ~10 tools or ~10K tokens of definitions', detail: <>Use provider tool search (<code>defer_loading</code>, <code>ToolSearchTool</code>, Claude Agent SDK default) or scope tools per subagent/step. Keep 3–5 hot tools eager. See <PostLink to="tools-and-mcp" />.</> },
+              { level: 'do', title: 'Write tools once, as plain functions or an MCP server', detail: 'Every framework can wrap them, they are unit-testable without a model, and a framework switch no longer means rewriting your integrations.' },
+              { level: 'do', title: 'Cache and allow-list MCP tool lists', detail: <>Cache <code>tools/list</code> results, expose only the tools an agent needs (static tool filters, wildcards), and require approval for write actions.</> },
+              { level: 'avoid', title: 'Reshuffling the tool list every turn', detail: <>It invalidates the prompt cache and confuses the model. Keep the prefix stable (<PostLink to="optimization" />).</> },
+            ],
+          },
+          {
+            label: 'State, durability & ops',
+            icon: '💾',
+            items: [
+              { level: 'must', title: 'Use a real database for state from day one in prod', detail: <>In-memory savers/sessions lose everything on deploy. Postgres/Redis/Cosmos-backed checkpointers or a durable engine (Temporal, DBOS) — see <PostLink to="production-architecture" />.</> },
+              { level: 'must', title: 'Export OpenTelemetry traces to a backend you control', detail: <>Vendor dashboards are fine extras; your history, alerts and PII controls should not depend on them (<PostLink to="observability" />).</> },
+              { level: 'do', title: 'Make tool side-effects idempotent', detail: 'Resumes and retries replay steps. Use idempotency keys for payments, emails and tickets so a replay cannot double-charge or double-send.' },
+              { level: 'do', title: 'Set hard limits outside the model', detail: 'Max turns, max tool calls, max spend per run, timeouts per tool. Every serious framework has knobs for these — turn them on.' },
+            ],
+          },
+          {
+            label: 'Lock-in & churn',
+            icon: '🌪️',
+            items: [
+              { level: 'must', title: 'Pin exact versions and upgrade behind an eval gate', detail: 'Lockfiles + Renovate/Dependabot PRs + offline evals + canary. Treat a framework upgrade like a model change: it can alter prompts and retries.' },
+              { level: 'do', title: 'Put a thin port between your app and the framework', detail: 'Your API, UI and tests depend on your own AgentPort and event schema; one adapter per framework translates at the edge.' },
+              { level: 'do', title: 'Keep prompts in version-controlled files', detail: 'Not inside role backstories or framework config. Diffable prompts make regressions traceable and migrations mechanical.' },
+              { level: 'avoid', title: 'Depending on vendor-only hosted tools without an exit plan', detail: 'Hosted web search or code interpreters are convenient but tie you to one model vendor. Know what you’d replace them with.' },
+              { level: 'avoid', title: 'Copy-pasting tutorials without checking the version', detail: <>Many 2024–25 snippets use dead APIs (Assistants threads, <code>create_react_agent</code>, Mastra v0 tools). The official quickstart for your pinned version wins.</> },
+            ],
+          },
+          {
+            label: 'Security',
+            icon: '🛡️',
+            items: [
+              { level: 'must', title: 'Run file/shell-capable harnesses in a sandbox with least privilege', detail: <>Claude Agent SDK, Codex-style harnesses and code interpreters execute real commands. Container/VM isolation, restricted network, scoped credentials (<PostLink to="security-and-guardrails" />).</> },
+              { level: 'do', title: 'Disable sensitive-data capture where required', detail: <>Many SDKs trace full prompts and tool I/O by default (e.g. OpenAI’s <code>trace_include_sensitive_data</code>). Decide deliberately what leaves your network.</> },
+            ],
+          },
+        ]}
+      />
+
       <KeyTakeaways
         items={[
           'Every framework wraps the same loop. What you “buy” is: the loop, tool plumbing, state/memory, tracing, durability and multi-agent primitives.',
-          'What you “pay”: an abstraction layer between you and the prompt, lock-in, harder debugging, and fast churn.',
+          'What you “pay”: an abstraction layer between you and the prompt, lock-in, harder debugging, and fast churn — almost every major framework shipped a breaking release between late 2025 and late 2026.',
           'Four philosophies: graph-based (you control the flow), role-based teams, SDK-minimal (the model drives), and TS-first — plus managed platforms that host any of them.',
-          'Late-2026 status: LangGraph/LangChain 1.x, MS Agent Framework 1.0 (AutoGen archived), Google ADK 2.x, Pydantic AI 2.x, Mastra 1.x, Vercel AI SDK 7; OpenAI Assistants API is gone — use Responses + Agents SDK.',
-          'Choose by: is raw enough? → language → vendor/cloud → shape of work → a real bake-off. Keep tools, prompts, traces and evals portable.',
+          'Judge frameworks on production criteria: real state backend, OTel export, lazy tool loading, streaming, testability without tokens, lock-in, churn and deploy targets.',
+          'Past ~10 tools, lazy-load: provider tool search (defer_loading, ToolSearchTool, Claude Agent SDK default), pre-selection middleware, or per-agent scoping. It saves tokens AND improves tool choice.',
+          'Contain churn: pin versions, upgrade behind evals, keep tools/prompts/evals/telemetry portable and put a thin port between your app and the framework.',
+          'No framework is a valid senior choice — raw SDK + a durable engine (Temporal, DBOS) gives you checkpoints without an agent framework.',
+          'Late-2026 status: LangGraph/LangChain 1.x, MS Agent Framework 1.x (AutoGen archived), Google ADK 2.x, Pydantic AI 2.x, Mastra 1.x, Vercel AI SDK 7, OpenAI Agents SDK 0.26 (1.0 alpha); Assistants API is gone — use Responses + Agents SDK.',
         ]}
       />
 
@@ -460,6 +781,23 @@ export default function Post() {
         <li>
           <a href="https://mastra.ai/docs" target="_blank" rel="noreferrer">Mastra</a> · <a href="https://ai-sdk.dev/" target="_blank" rel="noreferrer">Vercel AI SDK</a> ·{' '}
           <a href="https://developers.cloudflare.com/agents/" target="_blank" rel="noreferrer">Cloudflare Agents</a>
+        </li>
+        <li>
+          Tools at scale: <a href="https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool" target="_blank" rel="noreferrer">Anthropic tool search tool</a> ·{' '}
+          <a href="https://www.anthropic.com/engineering/advanced-tool-use" target="_blank" rel="noreferrer">Anthropic — Advanced tool use</a> ·{' '}
+          <a href="https://code.claude.com/docs/en/agent-sdk/tool-search" target="_blank" rel="noreferrer">Claude Agent SDK tool search</a> ·{' '}
+          <a href="https://openai.github.io/openai-agents-python/tools/" target="_blank" rel="noreferrer">OpenAI Agents SDK tools (ToolSearchTool)</a> ·{' '}
+          <a href="https://docs.langchain.com/oss/python/langchain/middleware/built-in" target="_blank" rel="noreferrer">LangChain built-in middleware</a>
+        </li>
+        <li>
+          Durability: <a href="https://docs.langchain.com/oss/python/langgraph/durable-execution" target="_blank" rel="noreferrer">LangGraph durable execution</a> ·{' '}
+          <a href="https://learn.microsoft.com/en-us/agent-framework/workflows/checkpoints" target="_blank" rel="noreferrer">MAF workflow checkpoints</a> ·{' '}
+          <a href="https://docs.temporal.io/develop/python/integrations/openai-agents-sdk" target="_blank" rel="noreferrer">Temporal × OpenAI Agents SDK</a> ·{' '}
+          <a href="https://pydantic.dev/docs/ai/integrations/durable_execution/overview/" target="_blank" rel="noreferrer">Pydantic AI durable execution</a> ·{' '}
+          <a href="https://docs.dbos.dev/" target="_blank" rel="noreferrer">DBOS</a>
+        </li>
+        <li>
+          <a href="https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents" target="_blank" rel="noreferrer">Anthropic — Effective context engineering for AI agents</a>
         </li>
         <li>
           Comparisons: <a href="https://dev.to/aws/nine-agent-frameworks-compared-with-data-and-code-2imh" target="_blank" rel="noreferrer">Nine agent frameworks compared with data and code (AWS on DEV)</a> ·{' '}

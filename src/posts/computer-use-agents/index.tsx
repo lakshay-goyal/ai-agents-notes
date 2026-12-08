@@ -1,4 +1,5 @@
 import {
+  BestPractices,
   Callout,
   CardGrid,
   ChatTrace,
@@ -8,6 +9,7 @@ import {
   InfoCard,
   KeyTakeaways,
   Lead,
+  Pipeline,
   PostLink,
   Quiz,
   Reveal,
@@ -18,21 +20,26 @@ import {
   Tabs,
   Term,
 } from '@/kit'
-import { ObservationTokensChart, StepLatencyChart } from './charts'
+import { ContextGrowthChart, ObservationTokensChart, PassKChart, StepLatencyChart } from './charts'
 import {
   agentLoopCode,
   browserUseCode,
   dockerCode,
   dockerRunCode,
+  evalCode,
   executorCode,
+  lazyToolsCode,
   playwrightMcpCode,
   policyCode,
+  replayCode,
   scaleCode,
+  secretsCode,
   squidCode,
   startDesktopCode,
+  stuckCode,
   toolsetsCode,
 } from './code'
-import { LoopFlow, RoutesScene, SandboxScene, ScalingScene } from './scenes'
+import { LoopFlow, ReplayFlow, RoutesScene, SandboxScene, ScalingScene, SecretsScene } from './scenes'
 
 export default function Post() {
   return (
@@ -476,6 +483,60 @@ export default function Post() {
         </li>
       </ul>
 
+      <Section id="lean-context" emoji="🧹">
+        Lazy-load the tools, keep the context lean
+      </Section>
+      <p>
+        A computer-use agent pays for context twice. Once for <strong>tool definitions</strong>, sent on every request, and once for{' '}
+        <strong>observations</strong>, which pile up every step. A real hybrid agent makes the first problem worse. It has your 20 API tools, a
+        Playwright MCP server with another 20-odd browser tools, and the 4,500-token computer toolset, all loaded “just in case”. Most tasks never
+        touch the screen at all, but every request still carries the screen tools.
+      </p>
+      <Callout type="analogy" title="The toolbox in the van">
+        A plumber doesn’t carry every tool into every house. The basics come in. The pipe-bender stays in the van until it’s needed. Tool search
+        works the same way: the common tools are always loaded, and the heavy, rarely used ones are fetched only when the model asks for them.
+      </Callout>
+      <p>
+        On Claude this is the <a href="https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool">tool search tool</a>. You
+        still send every definition, but tools marked <code>defer_loading: true</code> stay <em>out of the context window</em> until Claude searches
+        for them. Anthropic’s docs say tool search typically cuts definition tokens by more than 85%, and that choosing the right tool gets
+        noticeably worse past 30–50 loaded tools. The computer and browser toolsets take <code>defer_loading</code> per member inside{' '}
+        <code>configs</code>, and they load as one unit, so every enabled member must get the same value.
+      </p>
+      <CodeBlock lang="python" title="hybrid_tools.py" code={lazyToolsCode} caption="API tools stay loaded; the whole computer toolset is deferred and only expands when the model searches for it. Unused members are disabled outright." />
+      <CardGrid cols={2}>
+        <InfoCard icon="🧰" title="Defer the expensive fallback" color="accent">
+          Keep your 3–5 most-used API tools loaded and defer the screen tools. The common path pays nothing for them, and the system prompt says
+          to search for them only when no API fits. That turns “prefer APIs” from a prompt hope into an architecture.
+        </InfoCard>
+        <InfoCard icon="✂️" title="Disable members you never use" color="orange">
+          <code>{'"configs": {"middle_click": {"enabled": false}}'}</code>. Fewer actions means a smaller definition and fewer silly choices. On
+          Playwright MCP, only turn on capability groups you need (for example <code>--caps vision</code> for pixel tools).
+        </InfoCard>
+        <InfoCard icon="⌨️" title="CLIs beat giant schemas" color="aqua">
+          For coding agents, a small browser CLI (such as Vercel’s agent-browser) that prints compact text can cost far fewer tokens than a big MCP
+          schema plus verbose snapshots. Measure both on your own tasks.
+        </InfoCard>
+        <InfoCard icon="🖼️" title="Screenshot hygiene" color="blue">
+          On the Claude 5.x models, don’t delete old screenshots yourself: it invalidates later thinking blocks. Shrink the screen and use{' '}
+          <a href="https://platform.claude.com/docs/en/build-with-claude/compaction-on-demand">on-demand compaction</a> instead. On older models,
+          keep about the last three screenshots and prune in batches (every ~25 turns) so the cache prefix stays stable.
+        </InfoCard>
+      </CardGrid>
+      <ContextGrowthChart />
+      <Callout type="warn" title="Two gotchas">
+        <ul>
+          <li>
+            <strong>Cleared isn’t gone.</strong> Clearing old tool results saves tokens, but per Anthropic’s docs the cleared screenshots still count
+            toward the per-request image limits. Compaction is what actually resets the count.
+          </li>
+          <li>
+            <strong>A deferred tool can’t carry <code>cache_control</code></strong> (the API returns a 400). Put your cache breakpoint on a tool
+            that is always loaded.
+          </li>
+        </ul>
+      </Callout>
+
       <Section id="reliability" emoji="🎯">
         Reliability tricks that actually work
       </Section>
@@ -526,6 +587,81 @@ export default function Post() {
         ]}
       />
 
+      <Section id="replay" emoji="📼">
+        Record once, replay cheaply: deterministic first
+      </Section>
+      <p>
+        Here’s the pattern that changes the economics most. Most production computer-use work is <strong>the same task again and again</strong>:
+        download this month’s invoice, file this claim, check this portal every morning. Paying a model to rediscover the same 25 clicks every
+        day is waste. Instead, let the agent solve the task <em>once</em>, turn its successful run into a plain script, and replay that script
+        next time. The model only steps in when the page has changed.
+      </p>
+      <ReplayFlow />
+      <p>
+        Old <Term tip="Robotic Process Automation: scripted bots that click through UIs using fixed selectors or screen positions. Fast and cheap, but they break when the UI changes.">RPA</Term>{' '}
+        broke when a button moved and needed a person to fix it. Here the computer-use agent <em>is</em> the fixer, so the script heals itself.
+        Libraries already do this: <a href="https://docs.stagehand.dev/v3/best-practices/caching">Stagehand’s cache</a> records actions and agent
+        steps on the first run and replays them with no LLM calls, falling back to the model if the page no longer matches. Hosted browser
+        platforms offer server-side caching too.
+      </p>
+      <CodeBlock lang="python" title="replay_first.py" code={replayCode} caption="A sketch of the pattern. Record steps by role and accessible name (stable), not by pixel coordinates (fragile)." />
+      <CompareTable
+        columns={['', '🧠 Agent every time', '📼 Replay, agent on drift']}
+        rows={[
+          ['Model calls per run', '20–60', '0 on a hit; only the broken part on a miss'],
+          ['Latency', 'Minutes', 'Seconds on a hit'],
+          ['Run-to-run consistency', 'Varies: the model may take a different path', 'Same steps every time, easy to audit'],
+          ['Handles a redesign', 'Yes', 'Yes: the agent takes over, then a new script is recorded'],
+          ['Best for', 'One-off, exploratory tasks', 'Recurring back-office tasks, QA suites, monitoring'],
+        ]}
+        highlightCol={2}
+        caption="Illustrative comparison. The bigger the share of repeat tasks, the bigger the saving."
+      />
+      <Callout type="pro" title="Treat recorded scripts like code">
+        A recorded script can encode a mistake the agent made and got away with. Review new scripts (or at least diff them) before they go into
+        the cache, version them with the app version they were recorded against, and expire them when the target app ships a release.
+      </Callout>
+
+      <Section id="failures" emoji="🩹">
+        Flakiness, retries &amp; recovery
+      </Section>
+      <p>
+        A computer-use run is a long chain of steps, and long chains fail. What matters in production is not whether a step fails, but whether
+        your harness <strong>notices</strong>, <strong>recovers safely</strong>, and <strong>never does something twice</strong> that should
+        happen once. Most failures fall into a small number of types:
+      </p>
+      <CompareTable
+        columns={['Failure', 'How you notice', 'What to do']}
+        rows={[
+          ['⏳ Timing: clicked before the page loaded', 'Next screenshot unchanged; element missing', 'Wait for the UI to settle; let the model retry the step once'],
+          ['🔁 Stuck loop: same action, same screen', 'Hash of screenshot + action repeats 3×', 'One nudge (“that changed nothing, try the keyboard”), then stop and escalate'],
+          ['🧭 Lost: wrong page or app', 'URL or window title outside the expected set', 'Navigate back to a known checkpoint URL and resume from there'],
+          ['🔐 Session expired / logged out', 'Login page appears mid-task', 'Refresh the session from outside (cookies), never by typing a password from the prompt'],
+          ['🧱 Bot wall or CAPTCHA', 'Challenge page detected', 'Stop. Hand over to a human or use an official API. Don’t try to solve it'],
+          ['💥 Infra: VM died, browser crashed', 'Executor error, heartbeat lost', 'Retry the whole task in a fresh sandbox, from the last checkpoint'],
+          ['🤥 False success', 'Model says “done”, your checker disagrees', 'Trust the checker. Count it as a failure and keep the replay'],
+        ]}
+      />
+      <CodeBlock lang="python" title="watchdog.py" code={stuckCode} />
+      <h3>Retries without doing things twice</h3>
+      <p>
+        Retrying a <em>read</em> is free. Retrying a <em>write</em> can pay a bill twice. Three rules keep retries safe:
+      </p>
+      <Steps>
+        <Step title="Check before you act">
+          Before a write step, look for evidence it already happened: “is there already an order for this cart?”, “is the invoice already in the
+          folder?”. Put this check in code, or in the prompt for the agent.
+        </Step>
+        <Step title="Checkpoint between phases">
+          Split long tasks into phases (log in → find record → update → confirm). Your harness records which phases finished, so a retry starts
+          from the last good checkpoint, not from scratch. This is the durable-execution idea from <PostLink to="production-architecture" />.
+        </Step>
+        <Step title="Retry at the right level">
+          Step-level: let the model try a different way once or twice. Task-level: new sandbox, from the last checkpoint, with a cap (say 2
+          attempts). After that a human looks at the replay. Infinite retries just burn money on a page that has changed.
+        </Step>
+      </Steps>
+
       <Section id="benchmarks" emoji="🏆">
         How good are they, really?
       </Section>
@@ -542,6 +678,32 @@ export default function Post() {
         <Term tip="The probability that ALL of k independent attempts succeed. Measures reliability, not just ability.">pass^k</Term>, not just a
         single pass. More in <PostLink to="benchmarks" /> and <PostLink to="evaluation" />.
       </Callout>
+      <CompareTable
+        columns={['Benchmark', 'What it tests', 'Use it to…']}
+        rows={[
+          [<a href="https://os-world.github.io/">OSWorld(-Verified)</a>, '369 tasks on real desktop apps, scored by scripts that check the final machine state', 'Compare models for desktop work'],
+          [<a href="https://webarena.dev/">WebArena</a>, '812 tasks on self-hosted shop, forum, GitLab and CMS sites', 'Compare browser agents in a reproducible setting'],
+          [<a href="https://arxiv.org/abs/2504.01382">Online-Mind2Web</a>, '300 tasks on 136 live websites, judged by humans and an LLM judge', 'Get a reality check: live sites are much harder than sandboxes'],
+          [<a href="https://arxiv.org/abs/2504.07981">ScreenSpot-Pro</a>, 'Grounding only: find the right element in high-resolution professional apps', 'Debug “right idea, wrong click” problems'],
+          [<a href="https://arxiv.org/abs/2405.14573">AndroidWorld</a>, '116 tasks across 20 real Android apps', 'Mobile agents'],
+        ]}
+        caption="Public benchmarks tell you which model to start with. Only your own eval set tells you whether to ship."
+      />
+      <h3>Build your own eval set</h3>
+      <p>
+        The recipe is the same as in <PostLink to="evaluation" />, with one twist: <strong>grade the end state, not the transcript</strong>.
+        OSWorld does this, and so should you. Seed a fresh sandbox, run the agent, then have code check the database row, the downloaded file or
+        the confirmation number. Run every case several times, because a computer-use agent that passes once may fail on the next try.
+      </p>
+      <CodeBlock lang="python" title="eval_cua.py" code={evalCode} />
+      <PassKChart />
+      <p>
+        Read the chart this way. An agent that succeeds 90% of the time per run has only about a 59% chance of getting five runs in a row right. A
+        nightly job that runs 30 times a month at 95% fails about once or twice a month. That’s why you want a verifier, retries and a human
+        fallback, not just a better model. Track <strong>steps per task</strong>, <strong>cost per task</strong> and{' '}
+        <strong>human approvals per task</strong> next to success: an agent that “succeeds” by asking a human every third step isn’t
+        automating much.
+      </p>
 
       <Section id="safety" emoji="🛡️">
         Safety: assume the screen is hostile
@@ -624,6 +786,95 @@ export default function Post() {
         ]}
       />
 
+      <Section id="credentials" emoji="🔑">
+        Logins, secrets &amp; 2FA without leaking them
+      </Section>
+      <p>
+        Sooner or later the task sits behind a login. This is where most real incidents start: a password pasted into a prompt ends up in logs,
+        in traces, in the vendor’s retention window and in any screenshot of the form. The rule is simple: <strong>the model may ask for a
+        secret by name, but it never sees the value.</strong> Here are your options, best first:
+      </p>
+      <CompareTable
+        columns={['Option', 'How it works', 'Use when']}
+        rows={[
+          ['1 · No login at all', 'Use a public page, an API, or an export link', 'Always check this first'],
+          ['2 · Inject a session from outside', 'Your harness loads cookies / Playwright storage_state for a scoped test or robot account before the agent starts', 'Recurring tasks on accounts you control. browser-use’s docs recommend this over typing credentials'],
+          ['3 · Placeholder substitution', 'The model types {{x_password}}; the executor swaps in the real value from a vault, only on the pinned domain', 'A login form is unavoidable mid-task'],
+          ['4 · Human takeover', 'Pause, show a live view, a person logs in or enters the 2FA code, the agent resumes', 'MFA, SSO, CAPTCHAs, anything personal'],
+          ['5 · Credentials in the prompt', 'Anthropic’s docs allow e.g. <robot_credentials> tags, with a prompt-injection warning', 'Throwaway test accounts only'],
+        ]}
+        highlightCol={1}
+      />
+      <Figure caption="The model only ever handles a placeholder. The harness fetches the real value from a vault, checks it’s allowed on the current host, and types it. A human handles 2FA." title="Secrets stay one hop away from the model">
+        <SecretsScene />
+      </Figure>
+      <CodeBlock lang="python" title="secrets.py" code={secretsCode} />
+      <Callout type="warn" title="Placeholders don’t hide what’s on screen">
+        browser-use’s <code>sensitive_data</code> option and similar features keep secrets out of the <em>text</em> the model sees. But
+        screenshots aren’t redacted. A secret typed into a normal text field is visible in the next screenshot, and page scripts can read field
+        values back. Only type secrets into masked password fields, pin every secret to its domain, and use robot accounts with the least access
+        they need and short-lived sessions.
+      </Callout>
+
+      <Section id="observability" emoji="🎥">
+        Recording, replay &amp; observability
+      </Section>
+      <p>
+        When a computer-use run goes wrong, “the model clicked something weird” isn’t a bug report. You need to <strong>see what it
+        saw</strong>, step by step. Treat every run like a flight recorder: one trace per task, one span per step, with the evidence attached.
+      </p>
+      <CompareTable
+        columns={['Record per step', 'Why']}
+        rows={[
+          ['Screenshot before and after (or a DOM snapshot)', 'Lets you replay exactly what the model saw. This is your debugging and eval data'],
+          ['The action, its inputs, and the model’s stated intent / thinking summary', 'Explains why it clicked, not just where'],
+          ['URL / window title, policy decision, approver', 'Audit trail: who approved the payment, and what the screen showed them'],
+          ['Tokens, latency, cost, retries', 'Find the slow steps and the expensive tasks'],
+          ['Errors and watchdog events', 'Find stuck loops and flaky pages before users do'],
+        ]}
+      />
+      <ul>
+        <li>
+          <strong>Use the tooling that exists.</strong> Playwright’s <a href="https://playwright.dev/docs/trace-viewer">trace viewer</a> records
+          DOM snapshots, network and console for every action. Hosted browsers (Browserbase, Steel, Browser Use Cloud) record session replays.
+          Export spans with OpenTelemetry so computer-use runs show up next to the rest of your agent, as in <PostLink to="observability" />.
+        </li>
+        <li>
+          <strong>Screenshots are personal data.</strong> They capture whatever was on screen: names, emails, account numbers. Set a retention
+          period, restrict who can view replays, and blur or drop frames from sensitive pages before they leave the sandbox.
+        </li>
+        <li>
+          <strong>Turn failures into tests.</strong> Every failed production run, with its replay, is a new case for your eval set.
+        </li>
+      </ul>
+
+      <Section id="good-citizen" emoji="🤝">
+        Be a good web citizen: CAPTCHAs, bot walls &amp; terms of service
+      </Section>
+      <p>
+        Many websites don’t want automated visitors, and they have every right to say so. A browser agent that slips past their defences is a
+        legal and reputational risk, and it’s fragile too: the site’s bot detection improves every week.
+      </p>
+      <CardGrid cols={2}>
+        <InfoCard icon="🧱" title="Don’t solve CAPTCHAs" color="red">
+          A CAPTCHA is the site saying “humans only”. Stop the run, hand it to a person through a live view, or find an official route. CAPTCHA-solving
+          services and “stealth” fingerprint tricks are an arms race you’ll lose, and they may breach the site’s terms.
+        </InfoCard>
+        <InfoCard icon="🪪" title="Identify yourself" color="blue">
+          Cloudflare’s <a href="https://developers.cloudflare.com/bots/reference/bot-verification/web-bot-auth/">Web Bot Auth</a> lets agents
+          sign their HTTP requests (RFC 9421 message signatures) so sites can recognise them. Its first “signed agents” included ChatGPT agent and
+          Browserbase. Being recognisable is better than being disguised.
+        </InfoCard>
+        <InfoCard icon="📜" title="Read the terms" color="orange">
+          Many sites’ terms forbid automated access, and some sectors (banking, government) have their own rules. Use official APIs, partner
+          programmes or exports where they exist. Get legal review before automating a site you don’t own.
+        </InfoCard>
+        <InfoCard icon="🐢" title="Be gentle" color="green">
+          Rate-limit per domain, cache what you can, run outside peak hours, and never run hundreds of parallel sessions against a small site.
+          Your agent fleet should look like a few careful users, not a crowd.
+        </InfoCard>
+      </CardGrid>
+
       <Section id="when" emoji="🚦">
         Should this be a computer-use agent?
       </Section>
@@ -636,15 +887,98 @@ export default function Post() {
         <Step title="Is the blast radius bounded?">Approvals for irreversible steps, budgets, a kill switch, and replay logs.</Step>
       </Steps>
 
+      <Section id="as-a-service" emoji="🏗️">
+        Running it as a service
+      </Section>
+      <p>
+        One agent on your laptop is a demo. A hundred tasks a day for real users is a system. Computer-use tasks are slow and long-running, so they
+        belong behind a <strong>queue</strong>, not inside a web request. Click each stage:
+      </p>
+      <Pipeline
+        stages={[
+          { icon: '📥', title: 'Queue', desc: 'id back at once', color: 'blue', detail: 'Accept the request, return a task id at once, and stream progress (SSE or webhooks). Store the task with its budget (steps, time, money) and who asked for it.' },
+          { icon: '🧊', title: 'Sandbox', desc: 'from a warm pool', color: 'aqua', detail: 'Booting a desktop VM can take tens of seconds. Keep a small pool of clean, pre-booted sandboxes, hand one to each task, and never reuse it for another task or tenant.' },
+          { icon: '📼', title: 'Run', desc: 'replay, else agent', color: 'green', detail: 'Try a cached script first. Fall back to the computer-use agent on a miss or drift, with the watchdog and policy gate wrapped around every step.' },
+          { icon: '🙋', title: 'Approve', desc: 'pause, free compute', color: 'pink', detail: 'When the policy gate needs a human, checkpoint the task and release compute. Notify the approver with the screenshot and the stated intent, then resume when they answer.' },
+          { icon: '✅', title: 'Verify', desc: 'check, then destroy', color: 'orange', detail: 'A task is done when a checker says so, not when the model says so. Failed checks go to retry (fresh sandbox, from the last checkpoint) or to a human. Then destroy the sandbox and archive the replay under your retention policy.' },
+        ]}
+        caption="Durable execution, queues and human-in-the-loop are covered in depth in the production architecture chapter."
+      />
+      <p>
+        Two numbers to watch on the dashboard: <strong>concurrency</strong> (sandboxes cost money while they wait on a model or a human, so cap
+        sessions per tenant and per target site) and <strong>cost per successful task</strong> (not per run: failed runs and retries are part of
+        the price). See <PostLink to="production-architecture" /> for queues and durable workflows, and <PostLink to="optimization" /> for cost
+        controls.
+      </p>
+
+      <Section id="production-checklist" emoji="✅">
+        Production best practices
+      </Section>
+      <BestPractices
+        groups={[
+          {
+            label: 'Choose the right route',
+            icon: '🧭',
+            items: [
+              { level: 'must', title: 'API first, DOM second, pixels last', detail: <>Give the agent API/MCP tools for everything that has one and say so in the system prompt. Screen control is for the gaps. See <PostLink to="tools-and-mcp" />.</> },
+              { level: 'do', title: 'Lazy-load the screen tools', detail: <>Defer the computer/browser toolset with tool search (<code>defer_loading</code> inside <code>configs</code>) so the common API path doesn’t pay ~4.5k tokens per request, and disable members you never use.</> },
+              { level: 'do', title: 'Replay recurring tasks deterministically', detail: 'Distil verified agent runs into scripts keyed by task template + URL + app version. Use the agent only on a miss or when the page has drifted.' },
+              { level: 'avoid', title: 'Computer use for live, latency-sensitive chat', detail: 'Tasks take minutes. Run them as background jobs with progress updates, not inside a request a user is waiting on.' },
+            ],
+          },
+          {
+            label: 'Sandbox & secrets',
+            icon: '🔒',
+            items: [
+              { level: 'must', title: 'One disposable sandbox per task', detail: 'Non-root, capped CPU/RAM, no host mounts, no LAN or cloud-metadata access, destroyed afterwards. The API key and the loop live outside it.' },
+              { level: 'must', title: 'Enforce the domain allowlist at the network layer', detail: <>An egress proxy the sandbox can’t bypass. Framework options like <code>allowed_domains</code> are guards, not boundaries. See <PostLink to="security-and-guardrails" />.</> },
+              { level: 'must', title: 'The model never sees secret values', detail: 'Inject sessions (cookies / storage_state) from outside, or substitute placeholders at execution time, pinned per domain. Log placeholders, never values.' },
+              { level: 'do', title: 'Hand MFA, SSO and CAPTCHAs to a human', detail: 'Pause, show a live view, resume after. Robot accounts get the least access they need and short-lived sessions.' },
+            ],
+          },
+          {
+            label: 'Control every action',
+            icon: '🚦',
+            items: [
+              { level: 'must', title: 'Code-level approval gate for irreversible actions', detail: 'Pay, send, post, delete, accept terms, submit personal data: decided in code before each action, because one model turn can carry a batch.' },
+              { level: 'must', title: 'Treat everything on screen as untrusted data', detail: 'Say so in the system prompt, wire in vendor signals (injection classifiers, safety_decision), and keep your own gate anyway.' },
+              { level: 'must', title: 'Budgets and a kill switch', detail: 'Max steps, wall-clock time and spend per task, a stuck-loop detector, and a button that stops the loop and destroys the box.' },
+              { level: 'do', title: 'Check before you write, checkpoint between phases', detail: <>Look for evidence a write already happened before retrying it, and resume from the last good checkpoint. See <PostLink to="production-architecture" />.</> },
+            ],
+          },
+          {
+            label: 'Reliability & cost',
+            icon: '🎯',
+            items: [
+              { level: 'must', title: 'Get the coordinate maths right', detail: 'The model clicks in screenshot pixels. Scale back by the same factor on both axes, handle 2× Retina, and keep zoom on.' },
+              { level: 'do', title: 'Small screen, cached prefix, compaction', detail: 'Around 1280×800, a cache breakpoint on the always-loaded tools and system prompt, and on-demand compaction on 5.x models instead of deleting old screenshots.' },
+              { level: 'do', title: 'Verify every step and the final state', detail: 'Screenshot after each group of actions, then a code checker on the end state. The model saying “done” is not evidence.' },
+              { level: 'avoid', title: 'Unbounded retries', detail: 'Cap step retries at 1–2 and task retries at ~2 in fresh sandboxes. After that, escalate with the replay.' },
+            ],
+          },
+          {
+            label: 'Observe, evaluate, behave',
+            icon: '🔭',
+            items: [
+              { level: 'must', title: 'Record a replay of every run', detail: <>Screenshots before/after, action, intent, policy decision, cost, as one trace per task. Retention limits and access control, because screenshots are personal data. See <PostLink to="observability" />.</> },
+              { level: 'do', title: 'Own eval set graded on end state, measured as pass^k', detail: <>Fresh sandbox per attempt, several attempts per case, plus steps, cost and approvals per task. Re-run on every model or prompt change. See <PostLink to="evaluation" />.</> },
+              { level: 'avoid', title: 'Solving CAPTCHAs or disguising the agent', detail: 'Respect bot walls and terms of service, rate-limit per domain, and prefer signed, identifiable agents (Web Bot Auth) and official APIs.' },
+              { level: 'do', title: 'Tell users an AI is operating the computer', detail: 'Get consent before enabling computer use on their behalf, as Anthropic’s docs recommend, and show them what it did.' },
+            ],
+          },
+        ]}
+      />
+
       <KeyTakeaways
         items={[
           'Three routes to any app: API (best), DOM/accessibility tree (good for web), screen pixels (works on anything, but slowest and costliest). Real agents are hybrids.',
           'The loop is see → think → act: you send a screenshot, the model proposes actions (often a batch), your code checks and runs them in order, then sends a fresh screenshot.',
           'Dec 2026: Anthropic computer_toolset_20260801 (17 members, GA, no beta header) plus a browser toolset; OpenAI Responses computer tool, with code execution recommended for GPT-6 Astra; Gemini computer_use (GA, 0–999 coordinates, safety_decision).',
           'The model clicks in screenshot pixels. Scale coordinates back yourself, watch for 2× Retina, and keep zoom on for small text.',
-          'Cost and latency come from images × steps × history. Use a small screen, caching, the tree before screenshots, and moderate reasoning effort.',
-          'Reliability: verify every step, prefer the keyboard, wait for the UI to settle, use set-of-marks/refs, start from a known state.',
-          'Safety is architecture: a disposable sandbox, no real credentials, a network-layer allowlist, human approval for irreversible actions, full replay logs.',
+          'Cost and latency come from images × steps × history. Lazy-load the screen tools with tool search, use a small screen, caching and compaction, and read the tree before taking screenshots.',
+          'For recurring tasks, replay a recorded script first and call the agent only on drift. It’s cheaper, faster and more consistent.',
+          'Reliability: verify every step and the final state, detect stuck loops, check before retrying writes, checkpoint between phases, and measure pass^k on your own tasks.',
+          'Safety is architecture: a disposable sandbox, secrets the model never sees, a network-layer allowlist, human approval for irreversible actions, full replay logs. Don’t fight CAPTCHAs.',
         ]}
       />
 
@@ -673,7 +1007,22 @@ export default function Post() {
         </li>
         <li>
           <a href="https://arxiv.org/abs/2404.07972">OSWorld (Xie et al., 2024)</a> · <a href="https://arxiv.org/abs/2307.13854">WebArena (Zhou et al., 2023)</a> ·{' '}
-          <a href="https://arxiv.org/abs/2310.11441">Set-of-Mark prompting (Yang et al., 2023)</a>
+          <a href="https://arxiv.org/abs/2310.11441">Set-of-Mark prompting (Yang et al., 2023)</a> ·{' '}
+          <a href="https://arxiv.org/abs/2504.01382">Online-Mind2Web (Xue et al., 2025)</a>
+        </li>
+        <li>
+          <a href="https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool">Anthropic: Tool search tool (deferred loading)</a> ·{' '}
+          <a href="https://www.anthropic.com/engineering/advanced-tool-use">Advanced tool use</a> ·{' '}
+          <a href="https://platform.claude.com/docs/en/build-with-claude/compaction-on-demand">Compaction on demand</a>
+        </li>
+        <li>
+          <a href="https://docs.stagehand.dev/v3/best-practices/caching">Stagehand: caching &amp; deterministic replay</a> ·{' '}
+          <a href="https://playwright.dev/docs/trace-viewer">Playwright trace viewer</a> ·{' '}
+          <a href="https://docs.browser-use.com/customize/sensitive-data">browser-use: sensitive data</a>
+        </li>
+        <li>
+          <a href="https://developers.cloudflare.com/bots/reference/bot-verification/web-bot-auth/">Cloudflare: Web Bot Auth</a> ·{' '}
+          <a href="https://blog.cloudflare.com/signed-agents/">The age of agents: cryptographically recognizing agent traffic</a>
         </li>
       </ul>
 

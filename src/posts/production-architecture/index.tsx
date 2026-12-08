@@ -1,5 +1,6 @@
 import {
   Badge,
+  BestPractices,
   Callout,
   CardGrid,
   CodeBlock,
@@ -17,20 +18,27 @@ import {
   StatRow,
   Term,
 } from '@/kit'
-import { CityFlow, DurableFlow, StreamScene } from './scenes'
-import { ReadinessChecklist, TimeoutChart } from './widgets'
+import { CityFlow, DurableFlow, McpScaleFlow, StreamScene } from './scenes'
+import { ReadinessChecklist, TimeoutChart, ToolContextChart } from './widgets'
 import {
   APP_PY,
   CLIENT_TS,
   COMPOSE_YAML,
   FLAGS_PY,
+  GATEWAY_KEYS_BASH,
   LANGGRAPH_PY,
   LITELLM_PY,
   PROMPT_YAML,
   QUOTA_PY,
+  RELEASE_YAML,
+  RESUMABLE_PY,
   RETRY_PY,
   SQL,
   TEMPORAL_PY,
+  TOOL_RESULT_PY,
+  TOOL_SEARCH_PY,
+  WEBHOOK_PY,
+  WORKER_LIFECYCLE_PY,
   WORKER_PY,
 } from './code'
 
@@ -132,6 +140,7 @@ export default function Post() {
           ['🤖 Workers', 'Run the agent loop', 'Same codebase, different entrypoint; autoscaled on queue depth'],
           ['♾️ Durable engine (optional)', 'Survive crashes, pause for days', 'Temporal, Inngest, Restate, DBOS, LangGraph checkpointers'],
           ['🔀 LLM gateway', 'Keys, retries, fallbacks, budgets, logs', 'LiteLLM, Portkey, OpenRouter, Cloudflare / Vercel AI Gateway'],
+          ['🔌 Tool / MCP gateway', 'Tool auth, per-tenant allowlists, limits, audit', 'A thin proxy of your own, Amazon Bedrock AgentCore Gateway, API gateways with MCP support'],
           ['🐘 Postgres', 'Users, sessions, runs, checkpoints', 'Managed Postgres (RDS, Cloud SQL, Neon, Supabase)'],
           ['⚡ Redis', 'Cache, pub/sub, rate-limit counters', 'Redis / Valkey (ElastiCache, Upstash, Memorystore)'],
           ['📚 Vector DB', 'Retrieval for RAG & memory', 'pgvector, Qdrant, Pinecone, Weaviate, Turbopuffer'],
@@ -272,6 +281,11 @@ export default function Post() {
         each SSE frame with an <code>id:</code> line, and on reconnect read from the browser’s <code>Last-Event-ID</code> header onward. Now a
         refresh replays the whole run.
       </Callout>
+      <CodeBlock title="events.py — a resumable event stream with Redis Streams" lang="python" code={RESUMABLE_PY} />
+      <p>
+        Two details make this production-grade: the stream has a <strong>cap and a TTL</strong> (so a chatty run can’t eat Redis), and the
+        endpoint checks <strong>ownership before streaming</strong> anything — an event stream is just as sensitive as the run itself.
+      </p>
 
       <Section id="queues" emoji="📬">
         Queues and workers
@@ -511,6 +525,151 @@ export default function Post() {
         </p>
       </Callout>
 
+      <h3>Key management: provider keys live in exactly one place</h3>
+      <p>
+        The gateway is also where your secrets strategy lives. Workers and agents never hold a raw provider key; they hold a{' '}
+        <Term tip="Virtual key: a key issued by your LLM gateway (not the provider). It maps to real provider keys inside the gateway and carries its own budget, rate limits, allowed models and metadata. Revoking it never touches the provider key.">virtual key</Term>{' '}
+        issued by the gateway, scoped to one service (or one tenant), with its own budget, rate limits and allowed models. Leak one and you
+        revoke one — the provider keys never left the gateway.
+      </p>
+      <CodeBlock title="Issuing a scoped virtual key (LiteLLM proxy)" lang="bash" code={GATEWAY_KEYS_BASH} />
+      <ul>
+        <li>
+          <strong>Provider keys come from a secrets manager</strong> (AWS Secrets Manager, GCP Secret Manager, Vault, Doppler…), never from
+          a <code>.env</code> in git or a Docker image. Where you can, skip static keys entirely: IAM roles for Bedrock, service accounts for
+          Vertex AI, and workload identity federation for the Anthropic API.
+        </li>
+        <li>
+          <strong>Rotate on a schedule</strong>, not only after an incident: issue the new key, roll it out, watch traffic move, delete the old one.
+        </li>
+        <li>
+          <strong>Tag every call</strong> with <code>tenant_id</code>, <code>run_id</code> and the release ID (gateway metadata) so cost
+          dashboards and incident timelines come for free.
+        </li>
+      </ul>
+
+      <h3>Read the 429 before you retry it</h3>
+      <p>
+        Not every 429 is the same, and retrying the wrong one turns a blip into a storm. Anthropic’s API, for example, distinguishes three
+        cases (check your provider’s docs for its equivalents):
+      </p>
+      <CompareTable
+        columns={['What happened', 'How you can tell', 'What to do']}
+        rows={[
+          ['Rate limit (RPM / ITPM / OTPM)', '429 with a retry-after header', 'Wait at least retry-after, then retry with jitter; lower concurrency if it persists'],
+          ['Ramp limit — your traffic jumped too fast', <><code>error_code: ramp_limit_exceeded</code></>, 'Hold traffic steady, then grow by one step per minute. Start nightly/bulk jobs slowly instead of all at once'],
+          ['Spend cap reached', <><code>error_code: enforced_spend_limit_reached</code>, no retry-after</>, 'Do NOT retry — it will fail until the cap resets. Page a human and degrade gracefully'],
+        ]}
+      />
+      <Callout type="pro" title="Keep the prompt cache warm through the gateway">
+        <p>
+          Prompt caches live per model and per deployment. A gateway that round-robins one conversation across three deployments gets a
+          third of the cache hits — paying full price and burning rate limit (with Anthropic, cached reads don’t count toward your
+          input-tokens-per-minute limit, so cache hits are literally extra capacity). Route by a hash of <code>session_id</code> so a
+          conversation sticks to one deployment, and fail over only when that deployment is unhealthy. More in <PostLink to="optimization" />.
+        </p>
+      </Callout>
+
+      <Section id="tools-at-scale" emoji="🔌">
+        Tools & MCP at scale: lazy loading and server topology
+      </Section>
+      <p>
+        In the notebook your agent had four tools. In production it gets connected to GitHub, Slack, the CRM, the wiki, the billing system…
+        each through an <PostLink to="tools-and-mcp">MCP server</PostLink> exposing 10–40 tools. If you naively send every tool definition
+        on every request, three things go wrong at once:
+      </p>
+      <CardGrid cols={3}>
+        <InfoCard icon="🧱" title="Bulky context" color="red">
+          Five common MCP servers can add ~55k tokens of tool schemas before the agent reads the task — on <em>every</em> call of <em>every</em> step.
+        </InfoCard>
+        <InfoCard icon="🎯" title="Worse tool choice" color="orange">
+          Anthropic’s docs note tool-selection accuracy degrades once a model sees more than ~30–50 tools. More options, more wrong picks.
+        </InfoCard>
+        <InfoCard icon="🧊" title="Broken caches" color="blue">
+          Tools sit at the very front of the prompt. Adding or removing one mid-conversation invalidates the whole cached prefix.
+        </InfoCard>
+      </CardGrid>
+      <Callout type="analogy">
+        A library doesn’t hand you every book at the door — it hands you a catalog. <strong>Lazy tool loading</strong> gives the agent the
+        catalog (a search tool plus the few tools it uses constantly) and fetches the full “book” — a tool’s schema — only when the agent
+        asks for it.
+      </Callout>
+      <McpScaleFlow />
+      <ToolContextChart />
+
+      <h3>Lazy loading in code</h3>
+      <p>
+        With Claude this is built in: add the{' '}
+        <Term tip="Tool search tool: a server-side tool (regex or BM25 variant) that lets the model search a large catalog of deferred tool definitions and load only the matching ones into context.">tool search tool</Term>{' '}
+        and mark everything else <code>defer_loading: true</code>. Deferred definitions still travel in the request (the API needs them to
+        search), but they don’t enter the model’s context until a search surfaces them. For MCP servers connected through the API’s MCP
+        connector, set it once per server with <code>default_config</code> and override per tool in <code>configs</code>.
+      </p>
+      <CodeTabs
+        tabs={[
+          { label: 'tools_config.py', lang: 'python', code: TOOL_SEARCH_PY },
+          { label: 'tool_results.py', lang: 'python', code: TOOL_RESULT_PY },
+        ]}
+      />
+      <ul>
+        <li>
+          <strong>Keep 3–5 hot tools loaded.</strong> The tools used on most turns shouldn’t cost a search round-trip. Everything else is deferred.
+        </li>
+        <li>
+          <strong>Namespace and describe tools well.</strong> Prefix by service (<code>github_</code>, <code>crm_</code>) so one search finds a
+          family, and write descriptions with the words users actually use — search quality is description quality.
+        </li>
+        <li>
+          <strong>Tell the agent what exists.</strong> One line in the system prompt (“you can search for tools for orders, billing, CRM…”)
+          stops it from giving up before searching.
+        </li>
+        <li>
+          <strong>Use when it pays:</strong> the docs suggest tool search once you have ~10+ tools or &gt;10k tokens of definitions. Below that,
+          plain tool calling is simpler.
+        </li>
+        <li>
+          <strong>Watch what gets discovered.</strong> Log every search query and result with the run_id; tools that are never found need better
+          descriptions, and tools found but never used are noise.
+        </li>
+      </ul>
+      <Callout type="tip" title="Not on Claude, or want smarter search?">
+        <p>
+          Tool search is just RAG over tool descriptions. Embed each tool’s name + description, retrieve the top-k per turn (see{' '}
+          <PostLink to="vector-search" />), and send only those. With Claude you can also plug in your own search tool that returns{' '}
+          <code>tool_reference</code> blocks. Other context-savers worth knowing: give sub-agents small, focused toolsets (
+          <PostLink to="multi-agent-systems" />), use Skills for progressive disclosure, and let the model call tools from code so bulky
+          intermediate results never enter context.
+        </p>
+      </Callout>
+
+      <h3>Where do MCP servers run?</h3>
+      <CompareTable
+        columns={['Topology', 'How it works', 'Good for', 'Watch out for']}
+        highlightCol={1}
+        rows={[
+          ['stdio sidecar', 'Worker spawns the server as a child process', 'Dev, single-tenant tools, local files', 'One process per run; no isolation between tenants; versions drift per worker image'],
+          [<strong key="r">Remote service (Streamable HTTP)</strong>, 'Each server is its own deployment behind a load balancer', 'Most production setups', 'Needs real auth (OAuth 2.1) and timeouts; adds a network hop'],
+          ['MCP gateway in front', 'One endpoint fronts many servers; injects creds, enforces allowlists', 'Many servers/teams, per-tenant policy, audit', 'It’s a choke point — run ≥ 2 replicas and monitor it like the LLM gateway'],
+          ['Model-side connector', 'The model API calls your remote server for you (e.g. Anthropic’s MCP connector)', 'Fewer moving parts in your workers', 'Server must be reachable from the provider; less control over retries and result trimming'],
+          ['Managed tool gateway', 'A cloud service turns APIs/Lambdas into MCP tools (e.g. Bedrock AgentCore Gateway)', 'Teams already all-in on one cloud', 'Lock-in; check its auth model and limits'],
+        ]}
+      />
+      <Callout type="info" title="MCP went stateless (spec 2026-07-28)">
+        <p>
+          The 2026-07-28 MCP specification removed the <code>initialize</code> handshake and the <code>Mcp-Session-Id</code> header, so any
+          request can land on any replica behind a round-robin load balancer — no sticky sessions or shared session store. Requests now carry{' '}
+          <code>Mcp-Method</code> and <code>Mcp-Name</code> headers your gateway can route and rate-limit on without parsing JSON, and{' '}
+          <code>tools/list</code> responses carry caching hints (<code>ttlMs</code>, <code>cacheScope</code>) with a deterministic order — which
+          keeps your prompt cache stable across reconnects. If a server needs state, it hands the model an explicit handle to pass back as an
+          argument. Older servers still exist, so a gateway that bridges both is handy during the transition.
+        </p>
+      </Callout>
+      <Callout type="danger" title="Tool descriptions are untrusted input">
+        A third-party MCP server can change its tool descriptions any day — and descriptions go straight into your prompt (“tool
+        poisoning”). Pin server versions, diff descriptions on upgrade, allowlist tools per tenant in code, and keep credentials scoped to the
+        tenant. See <PostLink to="security-and-guardrails" />.
+      </Callout>
+
       <Section id="human-in-the-loop" emoji="🙋">
         Human-in-the-loop approvals
       </Section>
@@ -547,6 +706,57 @@ export default function Post() {
           { text: 'The run is marked failed and the user must start over', why: 'That is the no-architecture outcome. Durable engines exist precisely to avoid it.' },
         ]}
       />
+
+      <Section id="long-running" emoji="📮">
+        Long-running runs: stop, notify, shut down cleanly
+      </Section>
+      <p>
+        Once a run lives longer than a page view, you owe the user three things: a way to <strong>stop</strong> it, a way to{' '}
+        <strong>hear when it’s done</strong> after they’ve left, and the promise that your next deploy <strong>won’t kill it</strong>. It helps to
+        make the run’s life explicit as a small state machine that every component agrees on:
+      </p>
+      <Pipeline
+        stages={[
+          { icon: '📥', title: 'queued', desc: 'accepted, waiting', color: 'aqua', detail: 'Row written, job enqueued, 202 returned. Shows the queue position if you have one.' },
+          { icon: '⚙️', title: 'running', desc: 'a worker owns it', color: 'blue', detail: 'Heartbeat every ~30 s (updated_at). A reaper job requeues runs whose heartbeat went stale — that catches workers that died without a goodbye.' },
+          { icon: '⏸️', title: 'waiting', desc: 'approval / input', color: 'yellow', detail: 'No worker held. Has an expiry (e.g. 72 h) after which it moves to expired.' },
+          { icon: '✅', title: 'terminal', desc: 'succeeded · failed · cancelled · expired', color: 'green', detail: 'Terminal states never change again. Notifications and webhooks fire exactly here, keyed by run_id + state, so duplicates can be dropped.' },
+        ]}
+        caption="One status column, four kinds of state. Every transition is a single UPDATE … WHERE status = <expected> so two workers can’t both win."
+      />
+      <h3>Cancel and drain cooperatively</h3>
+      <p>
+        You can’t safely kill a coroutine in the middle of “charge card”. Instead, check two flags <em>between</em> steps: has the user asked
+        to cancel, and is this worker shutting down? Both end the run at a clean save point.
+      </p>
+      <CodeTabs
+        tabs={[
+          { label: 'worker_loop.py', lang: 'python', code: WORKER_LIFECYCLE_PY },
+          { label: 'webhooks.py', lang: 'python', code: WEBHOOK_PY },
+        ]}
+      />
+      <ul>
+        <li>
+          <strong>Give workers time to drain.</strong> Platforms send <code>SIGTERM</code>, wait, then <code>SIGKILL</code>. Defaults are short:
+          Docker Compose waits 10 s (<code>stop_grace_period</code>), Kubernetes 30 s (<code>terminationGracePeriodSeconds</code>), and ECS on
+          Fargate allows at most 120 s (<code>stopTimeout</code>). Set them longer than one step, not one run — that’s what checkpoints are for.
+        </li>
+        <li>
+          <strong>Cancellation propagates.</strong> Cancelling a run should also cancel its sub-agents, sandboxes and pending approvals, and stop
+          the token meter. With Temporal/Inngest/Restate use their native cancellation, which does this through the workflow tree.
+        </li>
+        <li>
+          <strong>Notify on terminal states.</strong> In-app + email/push for people;{' '}
+          <Term tip="Webhook: an HTTP POST your system sends to a URL the customer registered, telling their system that something happened (e.g. run.completed).">webhooks</Term>{' '}
+          for machines. Sign them (HMAC over id + timestamp + body, as in the <a href="https://www.standardwebhooks.com/">Standard Webhooks</a>{' '}
+          spec), retry with backoff from a queue, and keep the same event ID across retries so receivers can dedupe.
+        </li>
+      </ul>
+      <Callout type="pro" title="Not urgent? Don't pay full price">
+        Nightly evals, bulk document processing and backfills don’t need an answer in seconds. Batch APIs (Anthropic’s Message Batches,
+        OpenAI’s Batch API) run them asynchronously at 50% of the normal price, most batches finishing well within a day — and on Anthropic
+        they don’t count toward your normal per-minute limits or ramp limits. Route “by tomorrow is fine” work there.
+      </Callout>
 
       <Section id="multi-tenancy" emoji="🏢">
         Multi-tenancy and per-user quotas
@@ -611,6 +821,32 @@ export default function Post() {
           { icon: '⏪', title: 'Rollback ready', desc: 'Flip the flag back', color: 'red', detail: 'Because the version is config, rollback is a flag flip — no redeploy.' },
         ]}
       />
+      <h3>Ship prompt + model + tools as one release</h3>
+      <p>
+        A prompt tuned for one model, with one set of tool schemas, is a <em>combination</em>. Swap the model under it, or rename a tool
+        argument, and you’ve shipped an untested combination. So version them together: one immutable{' '}
+        <Term tip="Agent release bundle: an immutable, versioned manifest that pins the exact model IDs, prompt version, tool and MCP server versions, limits and eval results for one agent. It is the unit you canary, record on every run, and roll back.">release bundle</Term>{' '}
+        per agent, stamped on every run and trace, and rolled out (and back) as a unit.
+      </p>
+      <CodeBlock title="releases/support-agent@2026-12-08.1.yaml" lang="yaml" code={RELEASE_YAML} />
+      <ul>
+        <li>
+          <strong>Pin exact model IDs</strong> and track your providers’ deprecation pages. Model retirements arrive on a calendar — schedule the
+          migration (evals first, then canary) months ahead instead of discovering it from a 404.
+        </li>
+        <li>
+          <strong>Tool schemas are APIs.</strong> Renaming or removing an argument is a breaking change: add a new tool version, keep the old one
+          until no live release references it.
+        </li>
+        <li>
+          <strong>Change tools between conversations, not inside them.</strong> Editing the tool list mid-conversation rewrites the front of the
+          prompt and throws away the cache; new releases apply to new sessions (or use deferred loading, which appends instead of swapping).
+        </li>
+        <li>
+          <strong>Gate on evals, roll out by flag, roll back by flag.</strong> The bundle’s eval scores sit in the manifest, so “is this better?”
+          is answered before 1% of users ever see it.
+        </li>
+      </ul>
       <p>
         Tools that help: feature-flag services (LaunchDarkly, Unleash, GrowthBook, PostHog, Statsig), and prompt-management features in
         LLM-ops platforms (Langfuse, LangSmith, Braintrust, PromptLayer) that version prompts and link each version to its traces and eval
@@ -639,6 +875,103 @@ export default function Post() {
         to accept everything and time out everyone. Cap queue length per tenant and tell users honestly.
       </Callout>
 
+      <h3>Capacity math on a napkin</h3>
+      <p>
+        <Term tip="Little's law: the average number of items in a system = arrival rate × average time each item spends in it (L = λ × W). It holds for any stable queueing system.">Little’s law</Term>{' '}
+        tells you how many runs are in flight at once: <strong>concurrent runs = arrival rate × average run time</strong>. From there you can
+        size workers and — more importantly — check your provider limits <em>before</em> launch day.
+      </p>
+      <StatRow
+        stats={[
+          { value: '3,000/h', label: 'runs arriving', hint: '≈ 0.83 per second (illustrative)' },
+          { value: '× 4 min', label: 'average run', hint: '240 s, ~6 LLM calls per minute each' },
+          { value: '= 200', label: 'runs in flight', hint: '→ 20 workers at max_jobs = 10' },
+          { value: '~4.8M', label: 'uncached input tokens/min', hint: '1,200 calls/min × 20k tokens, 80% cache hits' },
+        ]}
+      />
+      <p>
+        Without caching, that same traffic would need ~24M input tokens per minute of rate limit — five times more. That’s why prompt caching
+        is a <em>capacity</em> feature, not only a cost feature. Compare the last number with your tier’s limits and ask for increases weeks
+        before you need them.
+      </p>
+
+      <h3>SLOs for agents</h3>
+      <p>
+        Uptime alone says nothing about whether the agent is <em>useful</em>. Pick a handful of{' '}
+        <Term tip="SLO (service level objective): a target for a measurable indicator (SLI), e.g. '99.5% of runs finish without a system error over 28 days'. The gap to 100% is the error budget you may spend on risky changes.">SLOs</Term>{' '}
+        that describe the user’s experience, alert when you’re burning through the error budget, and freeze risky rollouts when it’s spent:
+      </p>
+      <CompareTable
+        columns={['Indicator (SLI)', 'Example target (illustrative)', 'Why it matters']}
+        rows={[
+          ['API availability', '99.9% of requests non-5xx over 28 days', 'Classic, still necessary'],
+          ['Time to first token / first progress event', 'p95 < 2 s', 'Perceived speed — users forgive slow runs that visibly make progress'],
+          ['Run success rate', '≥ 97% of runs reach a terminal state without a system error', 'Catches crashes, timeouts, provider outages'],
+          ['Task quality', 'Online judge score ≥ last release’s baseline', 'Catches “works but worse” regressions (see the evaluation chapter)'],
+          ['Cost per successful run', 'p95 ≤ $1.50', 'Catches runaway loops and silent cache misses'],
+        ]}
+      />
+
+      <Section id="graceful-degradation" emoji="🪂">
+        Graceful degradation: plan the bad days in advance
+      </Section>
+      <p>
+        Every dependency will fail at some point. The difference between an incident and a shrug is whether you decided <em>beforehand</em> what
+        the product does in a degraded mode — and whether each dependency <strong>fails open</strong> (carry on without it) or{' '}
+        <strong>fails closed</strong> (stop the risky thing).
+      </p>
+      <CompareTable
+        columns={['What broke', 'Degraded mode', 'What the user sees']}
+        rows={[
+          ['Primary model provider', 'Same model via another provider → then a smaller model; nightly batch work paused', '“Responses may be a little slower right now.”'],
+          ['Rate limits / overload', 'Admission control: free tier queued first, paid tiers prioritised, queue capped per tenant', '“You’re #14 in line (~2 min).”'],
+          ['Vector DB / retrieval', 'Fail closed for answers that must be grounded; fail open (with a warning) for chit-chat', '“I couldn’t search the docs, so I won’t guess.”'],
+          ['One tool (e.g. the CRM)', 'Circuit breaker open; the agent is told and offers a follow-up', '“I can’t reach the CRM — I’ll notify you when it’s back.”'],
+          ['Guardrail / moderation service', 'Fail closed: risky tools disabled, read-only mode', 'Actions greyed out; reading still works'],
+          ['Run budget exhausted', 'Stop gracefully with partial results', '“Here’s what I found so far.”'],
+          ['Streaming connection', 'Fall back to polling GET /runs/:id', 'Progress updates every few seconds instead of live'],
+        ]}
+      />
+      <Callout type="warn" title="Safety fails closed. Always.">
+        If the thing that checks prompts, approves refunds or scans outputs is down, the agent loses those powers until it’s back. “The
+        guardrail timed out, so we let it through” is how incidents become headlines.
+      </Callout>
+      <p>
+        Wire every degraded mode to a <strong>feature flag</strong> (per tool, per model route, per tenant tier) so on-call can flip it in
+        seconds, and rehearse it: a quarterly “game day” where you turn off the primary provider in staging finds the bugs before a real
+        outage does.
+      </p>
+
+      <Section id="data-retention" emoji="🗑️">
+        Data retention, privacy and deletion
+      </Section>
+      <p>
+        Agents are data hoarders. A single run can leave copies of a customer’s PII in the transcript, in tool results, in trace spans, in
+        embeddings, in long-term memory, in a cache and in last night’s backup. Each of those needs an owner, a retention period and a
+        deletion path — decide them before launch, because retrofitting deletion is miserable.
+      </p>
+      <CompareTable
+        columns={['Data', 'Retention (illustrative)', 'How it expires', 'Gotcha']}
+        rows={[
+          ['Run transcripts & tool results', '30–90 days, or per contract', 'Monthly partitions you DROP, or a nightly delete job', 'Tool results contain whatever the CRM returned — PII included'],
+          ['Traces & logs', '14–30 days', 'Backend retention setting; redact before export', 'Full prompts in spans are the #1 accidental PII store'],
+          ['Uploaded files & artifacts', 'Per tenant policy', 'Object-storage lifecycle rules on the tenant prefix', 'Long-lived signed URLs outlive deletion — keep them short'],
+          ['Embeddings & long-term memory', 'Until the source is deleted', 'Delete by source_id / user_id metadata', 'Vectors of deleted docs keep answering questions'],
+          ['Caches (Redis, semantic cache)', 'Minutes to hours', 'TTLs', 'A cache key without tenant_id can serve one tenant’s answer to another'],
+          ['Backups', '7–35 days', 'Rolling retention', 'Deleted data lives on in backups — document that window'],
+          ['Model provider side', 'Per provider & contract', 'Zero-data-retention terms, region pinning', 'Not every feature is ZDR-eligible — check each one you enable'],
+        ]}
+      />
+      <Callout type="tip" title="Deletion is a workflow, not a query">
+        <p>
+          “Delete this user” should start a durable workflow that fans out to Postgres, the vector DB, the memory store, object storage, caches
+          and the trace backend — retrying each until done and writing a deletion receipt. For backups, consider{' '}
+          <Term tip="Crypto-shredding: encrypt each tenant's (or user's) data with its own key; deleting the key makes every copy — including backups — unreadable.">crypto-shredding</Term>:
+          encrypt each tenant’s data with its own key and delete the key. See <PostLink to="ingestion-pipelines" /> for deleting from an index and{' '}
+          <PostLink to="agent-memory" /> for forgetting memories.
+        </p>
+      </Callout>
+
       <Section id="compose" emoji="🐳">
         The whole city in one file
       </Section>
@@ -656,10 +989,13 @@ export default function Post() {
         </p>
       </Reveal>
 
-      <Section id="checklist" emoji="✅">
-        Production readiness checklist
+      <Section id="self-check" emoji="🚦">
+        Quick self-check: how ready are you?
       </Section>
-      <p>Before you call your agent “production”, walk through this list. Be honest — it’s just you and the checkboxes.</p>
+      <p>
+        Before you call your agent “production”, tick through this list. Be honest — it’s just you and the checkboxes. The full, explained
+        checklist follows right after.
+      </p>
       <ReadinessChecklist />
 
       <Quiz
@@ -668,6 +1004,85 @@ export default function Post() {
           { text: '“Only search documents belonging to the current tenant”', correct: true, why: 'Tenant isolation must be enforced by the tool code / database (filters, RLS). A prompt can be ignored or injected.' },
           { text: '“Be friendly and concise”', why: 'Tone is a fine thing to put in a prompt — it is not a security boundary.' },
           { text: '“Prefer bullet points for lists”', why: 'Formatting preferences belong in the prompt.' },
+        ]}
+      />
+
+      <Quiz
+        question="Your agent is connected to 6 MCP servers with ~180 tools. Requests are slow, expensive, and it often picks the wrong tool. What's the best first fix?"
+        options={[
+          { text: 'Switch to a model with a bigger context window', why: 'The tools would still all be loaded, still cost tokens on every call, and still confuse tool selection.' },
+          {
+            text: 'Defer-load the tools behind tool search, keep 3–5 hot tools loaded, and allowlist tools per tenant',
+            correct: true,
+            why: 'Lazy loading keeps context small and selection accurate, the allowlist removes tools a tenant should never see, and appended (not swapped) definitions keep the cache warm.',
+          },
+          { text: 'Pick a random 30 tools per request', why: 'Then the right tool is often missing. Selection must be driven by the task — that is what search is for.' },
+        ]}
+      />
+
+      <Section id="production-checklist" emoji="✅">
+        Production best practices
+      </Section>
+      <p>
+        Everything in this chapter, condensed into rules you can review a design against. <strong>Must</strong> items are the ones whose
+        absence eventually becomes an incident.
+      </p>
+      <BestPractices
+        groups={[
+          {
+            label: 'Execution & reliability',
+            icon: '🧱',
+            items: [
+              { level: 'must', title: 'Run anything that can exceed ~30 s as a background job', detail: <>Return <code>202</code> + <code>run_id</code>, run the loop in a worker, stream or poll for progress. Proxies you don’t control will cut long requests.</> },
+              { level: 'must', title: 'Make every side effect idempotent', detail: <>Idempotency keys with a <code>UNIQUE</code> constraint for API calls, downstream idempotency keys for payments and email. Queues deliver at least once — plan for twice.</> },
+              { level: 'must', title: 'Put a limit at every level', detail: 'Per-call timeouts < per-tool timeouts < per-step limits < max_steps < per-run $ and wall-clock budget < a global kill switch. The innermost should fire first.' },
+              { level: 'do', title: 'Use durable execution for long or approval-gated runs', detail: 'Temporal, Inngest, Restate, DBOS or a checkpointer: completed steps are never re-paid or re-executed after a crash, and waiting for a human costs nothing.' },
+              { level: 'do', title: 'Drain on deploy, cancel cooperatively', detail: 'Handle SIGTERM by checkpointing and requeueing; check a cancel flag between steps; set grace periods longer than one step.' },
+              { level: 'avoid', title: 'Retries stacked at every layer', detail: 'SDK × gateway × queue × your code multiplies attempts during an outage. Retry in one or two places, with backoff + jitter and a cap.' },
+            ],
+          },
+          {
+            label: 'Models & the LLM gateway',
+            icon: '🔀',
+            items: [
+              { level: 'must', title: 'Route every model call through one gateway; keep provider keys out of workers', detail: 'Workers get scoped virtual keys with budgets and limits; provider keys live in a secrets manager behind the gateway (or are replaced by IAM / workload identity).' },
+              { level: 'do', title: 'First fallback = same model, different provider; eval every fallback path', detail: 'A different model is a different behaviour and a cold cache. Run your golden set against each route before an outage forces you to.' },
+              { level: 'do', title: 'Read the 429 before retrying it', detail: <>Rate limit → honour <code>retry-after</code>; ramp limit → grow traffic gradually; spend cap → don’t retry at all, page a human.</> },
+              { level: 'do', title: 'Keep caches warm with sticky routing', detail: <>Hash <code>session_id</code> to a deployment. On Anthropic, cache reads don’t count toward input-token rate limits, so hit rate is capacity. See <PostLink to="optimization" />.</> },
+            ],
+          },
+          {
+            label: 'Tools & MCP',
+            icon: '🔌',
+            items: [
+              { level: 'must', title: 'Lazy-load tools once you pass ~10 tools or ~10k tokens of schemas', detail: <>Tool search + <code>defer_loading: true</code> (or your own retrieval over tool descriptions), with 3–5 hot tools always loaded. See <PostLink to="tools-and-mcp" />.</> },
+              { level: 'must', title: 'Enforce per-tenant tool allowlists and scoped credentials in code', detail: 'The model may only see and call tools the tenant is entitled to, using that tenant’s short-lived token — never a global admin credential.' },
+              { level: 'do', title: 'Cap, slim and paginate tool results', detail: 'Return only needed fields, a page at a time with a cursor; park big outputs in object storage behind a handle.' },
+              { level: 'do', title: 'Run MCP servers as stateless remote services behind a gateway', detail: 'Scale each server independently behind a load balancer; the gateway handles auth, allowlists, rate limits and audit logs.' },
+              { level: 'avoid', title: 'Unpinned third-party MCP servers and mid-conversation tool swaps', detail: <>Descriptions are prompt input (tool poisoning risk), and swapping tools invalidates the cache. Pin versions and review diffs — see <PostLink to="security-and-guardrails" />.</> },
+            ],
+          },
+          {
+            label: 'Tenants, money & data',
+            icon: '🏢',
+            items: [
+              { level: 'must', title: 'tenant_id on every row, vector, file key, cache key and trace — with RLS as a backstop', detail: 'Isolation is enforced by the system, never by the prompt.' },
+              { level: 'must', title: 'Check quotas before the LLM call; keep a global kill switch', detail: 'App-level budgets give friendly messages; gateway budgets and provider spend limits are the hard stop.' },
+              { level: 'do', title: 'Give every data store a retention period and a deletion path', detail: <>Transcripts, traces, files, embeddings, memories, caches, backups. Deletion is a durable workflow with a receipt. See <PostLink to="agent-memory" />.</> },
+              { level: 'avoid', title: 'Full prompts and tool outputs in traces without redaction', detail: <>Traces become an unmanaged PII store with long retention. Redact or hash before export — see <PostLink to="observability" />.</> },
+            ],
+          },
+          {
+            label: 'Change & operations',
+            icon: '🎛️',
+            items: [
+              { level: 'must', title: 'Ship prompt + model + tools as one versioned release, behind a flag, gated by evals', detail: <>Record the release ID on every run; canary, ramp, and roll back by flipping the flag. See <PostLink to="evaluation" />.</> },
+              { level: 'do', title: 'Pin exact model IDs and calendar the deprecations', detail: 'Migrate on your schedule: evals first, then canary — never because production started returning errors.' },
+              { level: 'do', title: 'Define SLOs that include quality and cost', detail: 'Availability, time to first token, run success rate, online quality score, cost per successful run — with burn-rate alerts.' },
+              { level: 'do', title: 'Write the degradation plan before the outage', detail: 'For each dependency: fail open or closed, the flag that switches it, and the message users see. Safety always fails closed. Rehearse it on a game day.' },
+              { level: 'do', title: 'Do the capacity math before launch', detail: 'Concurrent runs = arrival rate × run time; multiply out to RPM and uncached tokens per minute and compare with your rate limits.' },
+            ],
+          },
         ]}
       />
 
@@ -680,6 +1095,9 @@ export default function Post() {
           'Durable execution (Temporal, Inngest, Restate, DBOS, LangGraph checkpointers) gives agents save points: survive crashes, never pay twice, pause for humans cheaply.',
           'Route all model calls through an LLM gateway for keys, retries, fallbacks, circuit breaking and budgets — and eval your fallback models.',
           'Isolate tenants in code and data (RLS, namespaces, scoped credentials), enforce quotas before LLM calls, and version prompts like code behind feature flags.',
+          'Lazy-load tools (tool search + defer_loading, a few hot tools always loaded), allowlist them per tenant, cap their outputs, and run MCP servers as stateless services behind a gateway.',
+          'Long runs need a lifecycle: cancel and drain cooperatively, notify via signed webhooks, and send non-urgent work to batch APIs at half price.',
+          'Ship prompt + model + tools as one release; define SLOs for quality and cost too; plan degraded modes (safety fails closed) and data retention before launch.',
         ]}
       />
 
@@ -729,6 +1147,26 @@ export default function Post() {
         </li>
         <li>
           <a href="https://www.postgresql.org/docs/current/ddl-rowsecurity.html">PostgreSQL — Row Security Policies</a>
+        </li>
+        <li>
+          <a href="https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool">Claude docs — Tool search tool</a> ·{' '}
+          <a href="https://platform.claude.com/docs/en/agents-and-tools/mcp-connector">MCP connector</a> ·{' '}
+          <a href="https://www.anthropic.com/engineering/advanced-tool-use">Anthropic — Advanced tool use</a>
+        </li>
+        <li>
+          <a href="https://blog.modelcontextprotocol.io/posts/2026-07-28/">MCP blog — the 2026-07-28 specification (stateless transport)</a>
+        </li>
+        <li>
+          <a href="https://platform.claude.com/docs/en/api/rate-limits">Claude docs — Rate limits (cache-aware ITPM, ramp limits)</a> ·{' '}
+          <a href="https://platform.claude.com/docs/en/build-with-claude/batch-processing">Message Batches</a>
+        </li>
+        <li>
+          <a href="https://docs.litellm.ai/docs/proxy/virtual_keys">LiteLLM — Virtual keys</a> ·{' '}
+          <a href="https://redis.io/docs/latest/develop/data-types/streams/">Redis Streams</a> ·{' '}
+          <a href="https://www.standardwebhooks.com/">Standard Webhooks</a>
+        </li>
+        <li>
+          <a href="https://sre.google/sre-book/service-level-objectives/">Google SRE book — Service Level Objectives</a>
         </li>
       </ul>
     </>

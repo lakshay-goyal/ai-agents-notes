@@ -165,3 +165,26 @@ export function SessionScene() {
     </IsoScene>
   )
 }
+
+/* -------------------------------------------------------------------------- */
+/*  5. One trace across three processes: agent → MCP server → orders API      */
+/* -------------------------------------------------------------------------- */
+
+export function DistributedScene() {
+  const A = { U: 0, V: 0 }
+  const B = { U: 8.4, V: 0 }
+  const C = { U: 16.8, V: 0 }
+  return (
+    <IsoScene unit={40} maxHeight={380} label="An agent process calls an MCP server, which calls an orders API; the same trace id travels in MCP _meta and then in HTTP headers, so all spans join one trace">
+      <IsoPlatform {...at(A.U - 0.8, A.V - 0.8)} w={2.6} d={2.6} color="#efebfd" />
+      <IsoPlatform {...at(B.U - 0.8, B.V - 0.8)} w={2.6} d={2.6} color="#e6f0fc" />
+      <IsoPlatform {...at(C.U - 0.8, C.V - 0.8)} w={2.6} d={2.6} color="#e0f6f0" />
+      <IsoAgent {...at(A.U, A.V)} z={0.25} label="support-agent" sublabel="span: invoke_agent" />
+      <IsoBlock {...at(B.U, B.V)} z={0.25} w={1} d={1} h={0.9} color="blue" icon="🔌" label="orders MCP server" sublabel="span: tools/call get_order" />
+      <IsoBlock {...at(C.U, C.V)} z={0.25} w={1} d={1} h={1.2} color="aqua" icon="🗄️" label="orders API" sublabel="span: GET /orders/5521" />
+      <IsoConnector from={mid(A.U, A.V, 1, 0.7)} to={mid(B.U, B.V, 1, 0.7)} color="violet" packets={2} label="_meta.traceparent" />
+      <IsoConnector from={mid(B.U, B.V, 1, 0.7)} to={mid(C.U, C.V, 1, 0.7)} color="blue" packets={2} label="HTTP traceparent" />
+      <IsoLabel {...at(8.9, -4)} z={0.25} text="same trace_id 4bf92f35… in all three processes" variant="dark" />
+    </IsoScene>
+  )
+}

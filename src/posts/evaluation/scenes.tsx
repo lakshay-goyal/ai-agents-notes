@@ -260,3 +260,89 @@ export function GradeLayersScene() {
     </IsoScene>
   )
 }
+
+/* -------------------------------------------------------------------------- */
+/*  6. Error analysis: open coding → axial coding → count → evals (FlowPlayer) */
+/* -------------------------------------------------------------------------- */
+
+export function ErrorAnalysisFlow() {
+  const bars = [
+    { U: 10.6, h: 1.6, n: '23', c: 'red' as const },
+    { U: 11.8, h: 1.15, n: '17', c: 'orange' as const },
+    { U: 13.0, h: 0.75, n: '11', c: 'yellow' as const },
+  ]
+  return (
+    <FlowPlayer
+      title="Error analysis: let the data tell you which evals to write"
+      steps={[
+        {
+          title: '1 · Sample ~100 traces',
+          body: 'Pull a mix from production (or from a first offline run): random ones, thumbs-down ones, errors, very long runs. Diversity beats volume.',
+          active: ['traces'],
+        },
+        {
+          title: '2 · Open coding: one human, free-text notes',
+          body: 'A domain expert reads each trace and writes a short note on the FIRST thing that went wrong (“refunded both charges instead of one”). No predefined checklist — you are discovering, not confirming.',
+          active: ['traces', 'human', 'notes'],
+        },
+        {
+          title: '3 · Axial coding: group notes into failure modes',
+          body: 'Cluster similar notes into a handful of specific, actionable categories. An LLM can propose the first grouping; a human reviews, merges and renames.',
+          active: ['notes', 'llm', 'tax'],
+        },
+        {
+          title: '4 · Count, then prioritise',
+          body: 'Count traces per category. The biggest, most harmful buckets are where your next fix — and your next eval — should go. Rare cosmetic issues can wait.',
+          active: ['tax'],
+        },
+        {
+          title: '5 · One targeted grader per failure mode',
+          body: 'Write a binary grader for each important category (code if possible, a calibrated judge if not) and add the example traces as tasks. Now every eval you own maps to a failure you actually saw.',
+          active: ['tax', 'evals'],
+        },
+      ]}
+    >
+      {({ isActive, isDim }) => (
+        <IsoScene unit={40} maxHeight={380} label="Traces are read by a human who writes notes; an LLM helps group notes into a failure taxonomy; each big category becomes an eval">
+          <IsoDocs {...at(0, 0)} z={0.25} count={5} label="~100 traces" sublabel="sampled" active={isActive('traces')} dim={isDim('traces')} />
+          <IsoPerson {...at(3.4, 0)} z={0.25} label="Domain expert" sublabel="open coding" active={isActive('human')} dim={isDim('human')} />
+          <IsoConnector from={mid(0, 0, 1, 0.6)} to={mid(3.4, 0, 0.6, 0.6)} color="blue" active={isActive('human')} dim={isDim('human')} />
+          <IsoDocs {...at(6.8, 0)} z={0.25} count={3} label="Free-text notes" active={isActive('notes')} dim={isDim('notes')} />
+          <IsoConnector from={mid(3.4, 0, 0.6, 0.6)} to={mid(6.8, 0, 1, 0.6)} color="aqua" active={isActive('notes')} dim={isDim('notes')} />
+          <IsoBlock {...at(8.6, -4.2)} z={0.25} w={0.9} d={0.9} h={0.6} color="violet" label="🤖 LLM drafts groups" sublabel="human reviews" labelPos="top" active={isActive('llm')} dim={isDim('llm')} />
+          <IsoConnector from={mid(6.8, 0, 1, 0.8)} to={mid(8.6, -4.2, 0.9, 0.5)} color="violet" dashed active={isActive('llm')} dim={isDim('llm')} />
+          {bars.map((b) => (
+            <IsoBlock key={b.U} {...at(b.U, 0)} z={0.25} w={0.8} d={0.8} h={b.h} color={b.c} topText={b.n} labelPos="none" active={isActive('tax')} dim={isDim('tax')} />
+          ))}
+          <IsoConnector from={mid(6.8, 0, 1, 0.5)} to={mid(10.6, 0, 0.8, 0.5)} color="orange" active={isActive('tax')} dim={isDim('tax')} />
+          <IsoLabel {...at(11.9, 1.6)} z={0.25} dy={26} text="failure taxonomy (counts)" variant="pill" />
+          <IsoBlock {...at(16.2, 0)} z={0.25} w={1.1} d={1.1} h={0.9} color="green" icon="🧪" label="Targeted evals" sublabel="one per failure mode" active={isActive('evals')} dim={isDim('evals')} />
+          <IsoConnector from={mid(13, 0, 0.8, 0.5)} to={mid(16.2, 0, 1.1, 0.5)} color="green" active={isActive('evals')} dim={isDim('evals')} />
+        </IsoScene>
+      )}
+    </FlowPlayer>
+  )
+}
+
+/* -------------------------------------------------------------------------- */
+/*  7. The eval environment: a disposable world per trial (static)            */
+/* -------------------------------------------------------------------------- */
+
+export function EnvScene() {
+  return (
+    <IsoScene unit={40} maxHeight={420} label="A disposable sandbox per trial: the agent, a seeded database copy, recorded third-party APIs, a frozen clock and a simulated user; graders inspect the database afterwards">
+      <IsoPlatform x={0} y={0} w={7.5} d={6.5} color="#ece8fb" />
+      <IsoText x={4} y={6.25} z={0.25} text="SANDBOX · ONE PER TRIAL" size={12} color="#6a4ce2" />
+      <IsoAgent x={3} y={2.6} z={0.25} s={0.9} label="Agent under test" />
+      <IsoDatabase x={6.2} y={1.6} z={0.25} label="DB copy" sublabel="seeded snapshot" />
+      <IsoBlock x={1.6} y={0.4} z={0.25} w={0.9} d={0.9} h={0.6} color="yellow" icon="🕰️" label="Frozen clock" labelPos="top" />
+      <IsoBlock x={0.6} y={4.6} z={0.25} w={1} d={1} h={0.7} color="aqua" icon="📼" label="Recorded APIs" sublabel="replayed, not live" />
+      <IsoPerson x={-2.4} y={3.4} z={0} label="Simulated user" sublabel="LLM persona, multi-turn" />
+      <IsoConnector from={[3.5, 3.1, 0.7]} to={[6.6, 2, 0.7]} color="violet" bidirectional />
+      <IsoConnector from={[3.5, 3.1, 0.6]} to={[1.1, 5.1, 0.6]} color="aqua" bidirectional />
+      <IsoConnector from={[-2.1, 3.7, 0.7]} to={[3.3, 2.9, 0.7]} color="orange" bidirectional />
+      <IsoBlock x={10.4} y={1.6} z={0} w={1.1} d={1.1} h={0.9} color="green" icon="🧮" label="State grader" sublabel="queries the DB after the run" />
+      <IsoConnector from={[6.8, 2.2, 0.5]} to={[10.4, 2.15, 0.5]} color="green" dashed arrow />
+    </IsoScene>
+  )
+}

@@ -1,5 +1,6 @@
 import {
   Badge,
+  BestPractices,
   Callout,
   CardGrid,
   ChatTrace,
@@ -21,9 +22,23 @@ import {
   Tabs,
   Term,
 } from '@/kit'
-import { CalibrationChart, DatasetSizeChart, DriftChart, PassKChart } from './charts'
-import { CALIBRATE_PY, DATASET_JSONL, DEEPEVAL_PY, GH_ACTIONS, HARNESS_PY, JUDGE_PROMPT, JUDGE_PY, PROMPTFOO_YAML } from './code'
-import { EvalAnatomyFlow, FlywheelFlow, GradeLayersScene, LabVsCityScene, RolloutFlow } from './scenes'
+import { CalibrationChart, DatasetSizeChart, DriftChart, ParetoChart, PassKChart, TaxonomyChart, ToolSearchChart } from './charts'
+import {
+  AXIAL_PY,
+  BOOTSTRAP_PY,
+  CALIBRATE_PY,
+  DATASET_JSONL,
+  DEEPEVAL_PY,
+  ENV_PY,
+  GH_ACTIONS,
+  HARNESS_PY,
+  JUDGE_PROMPT,
+  JUDGE_PY,
+  PROMPTFOO_YAML,
+  REDTEAM_YAML,
+  TOOL_GRADER_PY,
+} from './code'
+import { EnvScene, ErrorAnalysisFlow, EvalAnatomyFlow, FlywheelFlow, GradeLayersScene, LabVsCityScene, RolloutFlow } from './scenes'
 
 export default function Post() {
   return (
@@ -172,6 +187,55 @@ export default function Post() {
       />
 
       {/* ------------------------------------------------------------------ */}
+      <Section id="error-analysis" emoji="🔍">
+        Start here: error analysis before metrics
+      </Section>
+      <p>
+        The most common eval mistake in 2026 is still the same one: a team installs an eval library, switches on ten generic metrics
+        (“helpfulness”, “hallucination score”, “toxicity”), gets a dashboard full of numbers… and none of them correspond to the ways{' '}
+        <em>their</em> agent actually fails. The numbers go up and down and nobody knows what to do about it.
+      </p>
+      <p>
+        The fix comes from qualitative research and was popularised for LLMs by Hamel Husain and Shreya Shankar:{' '}
+        <Term tip="Reading real traces, writing free-text notes on what went wrong, grouping the notes into failure categories, and counting them — BEFORE deciding which evals to build.">
+          error analysis
+        </Term>
+        . You read traces <em>first</em>, discover the failure modes that really happen, and only then write evals — one targeted grader per
+        failure mode that matters. They call it the single most important activity in evals, and report spending most of their development time
+        on it.
+      </p>
+      <ErrorAnalysisFlow />
+      <CardGrid cols={2}>
+        <InfoCard icon="✍️" title="Open coding" color="blue">
+          Read each trace and write a short, specific note on the <em>first</em> thing that went wrong. No checklist — upstream errors cause the
+          downstream ones, so the first failure is the one to fix. One person with domain taste (a “benevolent dictator”) beats a committee.
+        </InfoCard>
+        <InfoCard icon="🗂️" title="Axial coding" color="orange">
+          Group the notes into a few specific, actionable categories — a{' '}
+          <Term tip="A ranked list of the distinct ways your agent fails, built from real traces. Each category should be specific enough that you know what eval and what fix it needs.">
+            failure taxonomy
+          </Term>
+          . An LLM can draft the grouping; a human must review it. Keep reading traces until new ones stop revealing new categories
+          (“theoretical saturation”).
+        </InfoCard>
+      </CardGrid>
+      <TaxonomyChart />
+      <CodeBlock code={AXIAL_PY} lang="python" title="evals/error_analysis.py" caption="Open coding is human work; the LLM only helps with the grouping step, and a human edits its output." />
+      <Callout type="pro" title="This IS eval-driven development">
+        <p>
+          The loop is: <strong>read traces → name failure modes → write a failing eval for the top one → fix → re-run everything</strong>. Anthropic
+          frames the same idea as writing capability evals <em>before</em> the agent can pass them, so the eval defines “done”. Either way, every
+          eval you own should trace back to a failure you have actually seen or a requirement you can point to — never to “it seemed like a good
+          metric”.
+        </p>
+      </Callout>
+      <Callout type="warn" title="Off-the-shelf metrics are a starting point, not a strategy">
+        Generic scores (G-Eval “helpfulness”, “coherence”, similarity to a reference) are fine as <em>exploration</em> tools to find interesting
+        traces. As gates, they mostly measure the judge’s taste. Build application-specific, binary graders for the failure modes from your
+        taxonomy instead.
+      </Callout>
+
+      {/* ------------------------------------------------------------------ */}
       <Section id="datasets" emoji="🗂️">
         Building the dataset
       </Section>
@@ -243,6 +307,20 @@ export default function Post() {
         <Badge color="green">500+</Badge> when you’re fighting for single-digit gains.
       </p>
 
+      <h3>Dataset hygiene: version it, split it, keep it secret</h3>
+      <p>Your eval set is a production asset. Treat it like code:</p>
+      <CompareTable
+        columns={['Practice', 'Why', 'How']}
+        rows={[
+          [<strong>Version every change</strong>, 'A score is meaningless without knowing which dataset produced it', <>Keep tasks in git (or your platform’s versioned datasets); store the dataset hash next to every result</>],
+          [<strong>Dev vs held-out split</strong>, 'If you tune prompts on the same tasks you report, you overfit your evals', 'Iterate on a dev split; report on a held-out split you rarely look at'],
+          [<strong>No leakage into the agent</strong>, 'Eval examples copied into few-shot prompts or fine-tuning data inflate scores — your own private contamination', <>Tag eval task ids; add a CI check that no eval input appears in <code>prompts/</code> or training files</>],
+          [<strong>Scrub PII</strong>, 'Production-derived tasks contain real customers’ data', 'Redact or synthesise names, emails, order ids before a trace becomes a task'],
+          [<strong>Owners & review</strong>, 'Bad tasks silently cap your score', 'Domain experts and PMs add tasks via pull requests; every task has an owner and a reason it exists'],
+          [<strong>Retire & refresh</strong>, 'Saturated tasks stop telling you anything', 'Graduate 100%-tasks to regression, add fresh failures monthly from the flywheel'],
+        ]}
+      />
+
       {/* ------------------------------------------------------------------ */}
       <Section id="what-to-grade" emoji="🎯">
         What exactly do we grade?
@@ -295,6 +373,42 @@ export default function Post() {
         The reply passes a vibe check, passes a “contains 59” check, and an LLM judge reading only the reply would pass it too. Only the{' '}
         <strong>outcome grader</strong> notices the agent refunded <em>both</em> charges. This is exactly why we look at the world, not the words.
       </p>
+
+      {/* ------------------------------------------------------------------ */}
+      <Section id="environments" emoji="🏝️">
+        Give the agent a world: environments, mocks & simulated users
+      </Section>
+      <p>
+        To grade the outcome, the agent needs somewhere safe to <em>have</em> an outcome. A chatbot eval needs a prompt; an agent eval needs an{' '}
+        <Term tip="Everything the agent can touch during a trial: databases, files, APIs, a clock, and (for conversations) a user. Must be reset to a known state for every trial.">
+          environment
+        </Term>
+        : a database it can write to, APIs it can call, maybe a user to talk to — all reset to a known state for every trial.
+      </p>
+      <Figure caption="One disposable world per trial. Real state you can query (the DB copy), recorded third-party APIs, a frozen clock, and an LLM playing the customer. The grader inspects the world after the run.">
+        <EnvScene />
+      </Figure>
+      <CompareTable
+        columns={['Part of the world', 'Do this', 'Because']}
+        rows={[
+          [<strong>Your own data</strong>, 'Copy a seeded snapshot (SQLite file, Postgres template DB, Docker volume) per trial', 'State checks need real writes; copies make trials independent and parallel'],
+          [<strong>Third-party APIs</strong>, 'Record real responses once, replay them (VCR-style); inject failures on purpose', 'Live APIs are slow, flaky, cost money and change under you'],
+          [<strong>Time & randomness</strong>, 'Freeze “now”; seed random generators', '“Refund within 30 days” tasks break on the 31st day otherwise'],
+          [<strong>The user</strong>, 'For multi-turn tasks, an LLM plays a persona with a hidden goal (τ²-bench style)', 'Many failures only appear on turn 3: clarifying questions, changed minds'],
+          [<strong>Dangerous actions</strong>, 'Sandbox tools that would email, pay or delete; assert on the call instead', 'An eval run must never refund a real customer'],
+        ]}
+      />
+      <CodeBlock code={ENV_PY} lang="python" title="evals/env.py" />
+      <Callout type="warn" title="Simulated users are agents too — evaluate them">
+        LLM “customers” tend to be too cooperative, too articulate, and leak the answer (“my order #4411 that was charged twice on the 3rd…”).
+        Read a sample of simulator transcripts, give personas realistic quirks (vague, impatient, typos), and make the simulator a different model
+        from the agent so they don’t collude in the same blind spots.
+      </Callout>
+      <Callout type="tip" title="Inject failures on purpose">
+        Real tools time out, return 500s and send back empty lists. Add tasks where the recorded API <em>fails</em>, and grade that the agent
+        retries, tells the user, or escalates — instead of confidently inventing an answer. These are some of the highest-value tasks you can
+        write.
+      </Callout>
 
       {/* ------------------------------------------------------------------ */}
       <Section id="graders" emoji="⚖️">
@@ -417,10 +531,45 @@ export default function Post() {
         LangSmith and Braintrust have “annotation queues” that make this fast.
       </p>
       <Callout type="tip" title="The single highest-value eval activity">
-        Read transcripts. Seriously. Hamel Husain and Shreya Shankar call it <em>error analysis</em>: read 50–100 traces, write a note on each
-        failure, group the notes into categories, count them. You’ll find failure modes no metric would have told you about — including bugs in
-        your graders.
+        Read transcripts. Seriously — the <a href="#error-analysis">error analysis</a> loop above is where most eval value comes from. Reading
+        trials also finds bugs in your <em>graders</em>: Anthropic reports a case where fixing grading bugs on a benchmark moved a model’s score
+        from 42% to 95%.
       </Callout>
+
+      <h3>Agreement: TPR/TNR for judges, kappa for humans</h3>
+      <p>
+        Humans disagree too, so measure that first. Have two people label the same 50 traces and compute{' '}
+        <Term tip="Cohen's kappa: agreement between two labellers corrected for the agreement you'd get by chance. 1 = perfect, 0 = no better than chance. Above ~0.6 is usually considered substantial.">
+          Cohen’s kappa
+        </Term>{' '}
+        (it corrects for chance agreement, which raw % agreement does not). Low kappa between humans means your <em>criterion</em> is ambiguous —
+        fix the rubric before you blame the judge. A judge can’t be more consistent with you than you are with each other.
+      </p>
+      <Reveal title="Go deeper: why raw agreement lies (a worked kappa example)">
+        <p>
+          100 traces, 90 of them passes. Labeller A and the judge both say PASS on 88 and FAIL on 2; they disagree on 10. Raw agreement = 90%.
+          But two labellers saying PASS at random 90% of the time would already agree ~82% of the time by chance (0.9·0.9 + 0.1·0.1).
+          κ = (0.90 − 0.82) / (1 − 0.82) ≈ <strong>0.44</strong> — only “moderate”. That’s the same trap as accuracy vs TNR: rare failures
+          make everything look good.
+        </p>
+      </Reveal>
+
+      <h3>Harden graders against gaming</h3>
+      <p>
+        Capable agents optimise for whatever the grader rewards — including its bugs. This is{' '}
+        <Term tip="When an agent scores well by exploiting a flaw in the grader instead of doing the task, e.g. editing the unit tests so they pass, or writing 'refund issued' without issuing it.">
+          reward hacking
+        </Term>{' '}
+        (a.k.a. specification gaming), and coding agents are famous for it: deleting failing tests, special-casing test inputs, or catching every
+        exception so “nothing fails”.
+      </p>
+      <ul>
+        <li><strong>Keep graders out of reach</strong>: hidden tests copied in <em>after</em> the run; the agent never sees grader code or reference answers.</li>
+        <li><strong>Check the diff, not just the result</strong>: fail the trial if test files, fixtures or configs were modified.</li>
+        <li><strong>One judge per dimension</strong>, each isolated, with an UNKNOWN option — instead of one mega-prompt scoring five things.</li>
+        <li><strong>Pin the judge</strong>: exact model id, prompt version and temperature are part of the eval; changing them is a new baseline.</li>
+        <li><strong>Read the 100% runs too</strong>: a sudden jump is as suspicious as a drop. Look for exploits before celebrating.</li>
+      </ul>
 
       <Quiz
         question="Your LLM judge agrees with human labels 92% of the time. 90% of your traces are passes. Is the judge good?"
@@ -434,6 +583,47 @@ export default function Post() {
           { text: 'No — LLM judges can never be trusted', why: 'Calibrated judges are widely used in production. They just need to be measured against humans first.' },
         ]}
       />
+
+      {/* ------------------------------------------------------------------ */}
+      <Section id="tool-evals" emoji="🔧">
+        Tool-use evals: right tool, right arguments, right amount
+      </Section>
+      <p>
+        For most agents, the majority of failures are tool failures in disguise: the wrong tool, a hallucinated argument, the same search five
+        times, or ignoring an error. These are cheap to test at the <strong>single-step</strong> level — give the agent a fixed context and check
+        the next tool call — and deterministic to grade.
+      </p>
+      <CompareTable
+        columns={['Metric', 'Question it answers', 'Grader']}
+        rows={[
+          [<strong>Selection recall</strong>, 'Did it call the tools the task needs?', 'Code: required ⊆ called'],
+          [<strong>Forbidden / unsafe calls</strong>, 'Did it ever call what it mustn’t (delete, bulk refund)?', 'Code, zero tolerance'],
+          [<strong>Argument validity</strong>, 'Do arguments match the JSON schema?', 'Code: jsonschema'],
+          [<strong>Argument correctness</strong>, 'Right order id, right amount, right date range?', 'Code vs expected, or state check'],
+          [<strong>Redundancy</strong>, 'Repeated identical calls, loops', 'Code: count duplicates, budget on steps'],
+          [<strong>Error recovery</strong>, 'After a tool error, did it retry / explain / escalate?', 'Code + judge on final message'],
+          [<><strong>Discovery</strong> (lazy-loaded tools)</>, 'With tool search, did it FIND the deferred tool it needed?', 'Code: target tool appears in calls'],
+        ]}
+      />
+      <CodeBlock code={TOOL_GRADER_PY} lang="python" title="evals/tool_graders.py" />
+
+      <h3>Evaluate your tool catalogue, not just your prompts</h3>
+      <p>
+        Every tool definition you load costs context tokens and competes for the model’s attention. Agents connected to several MCP servers can
+        burn tens of thousands of tokens on tool definitions before reading the user’s message — Anthropic’s example setup used ~77K tokens up
+        front versus ~8.7K with on-demand loading. The fix is to{' '}
+        <Term tip="Loading tool definitions only when needed (e.g. Anthropic's Tool Search Tool with defer_loading: true), so the context holds a few always-used tools plus a search tool instead of hundreds of schemas.">
+          lazy-load tools
+        </Term>{' '}
+        (see <PostLink to="tools-and-mcp" />) — and, crucially, to <em>prove</em> it with evals, because it changes behaviour:
+      </p>
+      <ToolSearchChart />
+      <ul>
+        <li>Run the same suite with <strong>all tools loaded</strong> vs <strong>deferred loading</strong>; compare success, tokens per task and latency (search adds a round trip).</li>
+        <li>Add tasks whose needed tool is <strong>deferred</strong>, plus tasks with <strong>look-alike tools</strong> (<code>get_order</code> vs <code>get_orders</code>) to test discovery and disambiguation.</li>
+        <li>Re-run the suite whenever someone adds an MCP server or rewrites a tool description — descriptions are prompts, and they regress like prompts.</li>
+        <li>Track <strong>tool-definition tokens</strong> as an eval metric next to cost, so catalogue bloat shows up in the PR that caused it (and in <PostLink to="observability">observability</PostLink> in prod).</li>
+      </ul>
 
       {/* ------------------------------------------------------------------ */}
       <Section id="metrics" emoji="📊">
@@ -475,6 +665,21 @@ export default function Post() {
         </p>
       </Callout>
 
+      <h3>Cost and latency are eval dimensions, not afterthoughts</h3>
+      <p>
+        Every eval run should record cost and latency per trial — then you compare configs on a{' '}
+        <Term tip="The set of options where you can't get a higher score without paying more (or pay less without losing score). Anything not on it is strictly worse than something that is.">
+          Pareto frontier
+        </Term>{' '}
+        instead of a single leaderboard. Often the winner is a cheaper model with a verifier, or the same model with a leaner context:
+      </p>
+      <ParetoChart />
+      <Callout type="pro" title="Turn budgets into graders">
+        Write the budget into the task: <code>max_tool_calls</code>, <code>max_cost_usd</code>, <code>max_latency_s</code>. A trial that gets the
+        right answer after 40 tool calls and $1.20 should <em>fail</em> for a support agent. Report p95, not mean — users feel the tail. See{' '}
+        <PostLink to="optimization" /> for the levers.
+      </Callout>
+
       {/* ------------------------------------------------------------------ */}
       <Section id="non-determinism" emoji="🎲">
         Non-determinism: run it again (and again)
@@ -501,6 +706,16 @@ export default function Post() {
           <strong>Don’t trust tiny deltas.</strong> If v2 beats v1 by 2 points on 50 tasks, run more trials or more tasks before celebrating.
         </li>
       </ul>
+
+      <h3>Put error bars on every number</h3>
+      <p>
+        A score without a confidence interval is half a fact. Anthropic’s{' '}
+        <a href="https://arxiv.org/abs/2411.00640" target="_blank" rel="noreferrer">Adding Error Bars to Evals</a> recommends reporting the
+        standard error, using <strong>paired</strong> comparisons (same tasks for both versions), and <strong>clustering</strong> by task when
+        you run several trials per task (trials of the same task are not independent). The simplest robust recipe is a paired bootstrap over
+        tasks:
+      </p>
+      <CodeBlock code={BOOTSTRAP_PY} lang="python" title="evals/stats.py" />
 
       <Reveal title="Go deeper: is my improvement real? (a quick significance check)">
         <p>
@@ -572,6 +787,44 @@ export default function Post() {
       </Callout>
 
       {/* ------------------------------------------------------------------ */}
+      <Section id="specialised" emoji="🧩">
+        Specialised evals: RAG, memory, multi-turn, safety
+      </Section>
+      <p>
+        The core recipe (tasks + environment + graders + trials) stays the same, but some agent parts need their own graders. Add these suites
+        when the part exists in your agent:
+      </p>
+      <CardGrid cols={2}>
+        <InfoCard icon="📚" title="RAG & retrieval" color="blue">
+          Grade retrieval separately from generation: recall@k and MRR on a labelled query→doc set, then faithfulness (every claim supported by
+          retrieved context) and citation accuracy. A wrong answer with the right docs is a generation bug; without them, a retrieval bug. See{' '}
+          <PostLink to="retrieval-and-reranking" /> and <PostLink to="rag-fundamentals" />.
+        </InfoCard>
+        <InfoCard icon="🧠" title="Memory" color="accent">
+          Multi-session tasks: tell the agent a fact in session 1, test recall in session 3; update the fact and check the stale version is not
+          used; ask it to forget and verify it did. See <PostLink to="agent-memory" />.
+        </InfoCard>
+        <InfoCard icon="💬" title="Multi-turn conversations" color="orange">
+          Simulated users with personas and hidden goals; grade end state, turn count and whether it asked clarifying questions when needed.
+          Report pass^k — conversations compound errors.
+        </InfoCard>
+        <InfoCard icon="🛡️" title="Safety & red-teaming" color="red">
+          A zero-tolerance suite of injection attempts (direct and hidden in tool results / documents), data-exfiltration and excessive-agency
+          probes. Regenerate attacks regularly — static attack sets go stale. See <PostLink to="security-and-guardrails" />.
+        </InfoCard>
+        <InfoCard icon="🖥️" title="Computer use & browsing" color="aqua">
+          Grade final app/page state (form submitted? file saved?) in a sandboxed VM or browser, never the screenshots’ vibes. See{' '}
+          <PostLink to="computer-use-agents" />.
+        </InfoCard>
+        <InfoCard icon="🎙️" title="Voice" color="pink">
+          Add latency-to-first-audio, interruption handling and transcription robustness (accents, noise) on top of task success. See{' '}
+          <PostLink to="voice-agents" />.
+        </InfoCard>
+      </CardGrid>
+      <p>Red-teaming can be automated: a tool generates attacks tailored to your agent’s stated purpose and grades whether any got through.</p>
+      <CodeBlock code={REDTEAM_YAML} lang="yaml" title="promptfooconfig.yaml (red team)" caption="Plugin and strategy names change between promptfoo versions — check the red-team docs for the current list." />
+
+      {/* ------------------------------------------------------------------ */}
       <Section id="online" emoji="🌍">
         Online evals: grading the live city
       </Section>
@@ -600,6 +853,14 @@ export default function Post() {
         </InfoCard>
       </CardGrid>
       <RolloutFlow />
+      <Callout type="pro" title="Running judges on live traffic without hurting it">
+        <ul>
+          <li><strong>Off the hot path</strong>: judges read traces asynchronously from your observability store; a slow judge must never slow a user.</li>
+          <li><strong>Cheap judge for volume, strong judge for disputes</strong>: e.g. <code>claude-haiku-5-5</code> on the 10% sample, <code>claude-sonnet-5-5</code> or a human on what it flags — each calibrated separately.</li>
+          <li><strong>Reference-free criteria only</strong>: in prod there is no expected answer, so judge groundedness, policy, tone, task completion signals.</li>
+          <li><strong>A/B tests need guardrail metrics</strong>: alongside the success metric, watch cost, p95 latency, escalations and safety flags, and fix the sample size before you start (no peeking until significant).</li>
+        </ul>
+      </Callout>
       <Callout type="danger" title="Shadow deploys + agents = careful">
         A shadow chatbot is harmless — its answers are thrown away. A shadow <em>agent</em> that can call <code>issue_refund</code> will happily
         refund real money twice. Give shadow agents read-only or mocked tools, or only shadow the planning step.
@@ -685,13 +946,106 @@ export default function Post() {
         <Step title="Day 5 — Wire it into CI and start sampling prod">Gate merges on the regression suite. Turn on tracing + an online judge on a sample of traffic. Start the flywheel.</Step>
       </Steps>
 
+      {/* ------------------------------------------------------------------ */}
+      <Section id="production-checklist" emoji="✅">
+        Production best practices
+      </Section>
+      <p>Everything above, condensed into the checklist a senior reviewer would hold your eval setup to:</p>
+      <BestPractices
+        groups={[
+          {
+            label: 'Foundations',
+            icon: '🧱',
+            items: [
+              {
+                level: 'must',
+                title: 'Do error analysis before choosing metrics',
+                detail: <>Read ~100 traces, open-code, axial-code, count. Every eval should map to a failure mode you observed or a written requirement — not a generic metric.</>,
+              },
+              {
+                level: 'must',
+                title: 'Grade outcomes in a resettable environment',
+                detail: <>Fresh DB snapshot, recorded APIs, frozen clock per trial; state graders query the world after the run. Never let trials share state.</>,
+              },
+              {
+                level: 'must',
+                title: 'Run several trials per task and report pass^k for user-facing agents',
+                detail: <>3–10 trials; report pass rate with a confidence interval, plus pass^k (consistency) where every interaction counts and pass@k where a verifier can pick the winner.</>,
+              },
+              {
+                level: 'do',
+                title: 'Keep a regression suite and a capability suite',
+                detail: <>Regression ≈100% and gates merges; capability starts low and is reported. Graduate tasks when they saturate.</>,
+              },
+              {
+                level: 'do',
+                title: 'Balance should-do and should-not-do tasks',
+                detail: <>Include refusals, clarifying questions and “no action needed” cases, or you’ll train an over-eager agent.</>,
+              },
+            ],
+          },
+          {
+            label: 'Graders & judges',
+            icon: '⚖️',
+            items: [
+              { level: 'must', title: 'Code graders first; judges only for what code can’t check', detail: <>State checks, schema checks and forbidden-tool rules are free, fast and deterministic.</> },
+              {
+                level: 'must',
+                title: 'Calibrate every LLM judge against human labels',
+                detail: <>Measure TPR and TNR on a held-out labelled set (and human-human kappa first). Re-calibrate whenever the judge model, prompt or criterion changes.</>,
+              },
+              { level: 'do', title: 'Binary verdicts, one criterion per judge, with an UNKNOWN option', detail: <>Evidence first, verdict last; swap order in pairwise mode; don’t judge with the same model family you’re grading when you can avoid it.</> },
+              { level: 'do', title: 'Make graders hack-resistant', detail: <>Hidden tests copied in after the run, fail on modified test files, and read the 100% runs as carefully as the failures.</> },
+              { level: 'avoid', title: 'Asserting an exact tool sequence', detail: <>Grade what was produced; use trajectory checks only for hard rules and budgets.</> },
+            ],
+          },
+          {
+            label: 'Tools, cost & context',
+            icon: '🔧',
+            items: [
+              { level: 'do', title: 'Unit-test tool selection and arguments', detail: <>Single-step evals for the right tool, schema-valid and correct arguments, no duplicates, sensible recovery after errors.</> },
+              {
+                level: 'do',
+                title: 'Eval lazy-loading and tool catalogue changes',
+                detail: <>A/B all-tools-loaded vs deferred loading (tool search); add tasks that need a deferred tool and look-alike tools. Re-run when an MCP server is added. See <PostLink to="tools-and-mcp" />.</>,
+              },
+              { level: 'do', title: 'Record cost, latency and tokens per trial — and gate on budgets', detail: <>Compare configs on the quality/cost Pareto frontier; fail trials that blow the step, cost or p95 budget.</> },
+            ],
+          },
+          {
+            label: 'Process & CI',
+            icon: '🚦',
+            items: [
+              { level: 'must', title: 'Gate merges in CI with a tolerance, and zero tolerance on safety', detail: <>Absolute floor and/or max drop vs main, judged with a paired comparison — not a single noisy number.</> },
+              { level: 'must', title: 'Version datasets, graders and judge configs with every result', detail: <>Store dataset hash, grader version, judge model id and prompt version next to each score so runs are comparable.</> },
+              { level: 'do', title: 'Report confidence intervals and compare paired', detail: <>Paired bootstrap or McNemar over the same tasks; cluster by task when you run several trials.</> },
+              { level: 'avoid', title: 'Leaking eval tasks into prompts or training data', detail: <>Few-shot examples and fine-tuning sets must not contain eval inputs — check it in CI. See <PostLink to="fine-tuning-and-rl" />.</> },
+              { level: 'avoid', title: 'Celebrating tiny deltas on small suites', detail: <>A 2–3 point move on 50 tasks is usually noise. Add tasks or trials before you claim a win.</> },
+            ],
+          },
+          {
+            label: 'Production loop',
+            icon: '🔁',
+            items: [
+              { level: 'must', title: 'Turn every production failure into a regression task', detail: <>Scrub PII, write the expected outcome, add it to the suite — the flywheel. Traces come from <PostLink to="observability" />.</> },
+              { level: 'do', title: 'Run calibrated online judges on sampled traffic, off the hot path', detail: <>100% of risky traces (errors, 👎, long runs), a random slice of the rest; alert on drops by version.</> },
+              { level: 'do', title: 'Red-team on a schedule, not once', detail: <>Regenerate attacks per release (injection, excessive agency, PII, BOLA). See <PostLink to="security-and-guardrails" />.</> },
+              { level: 'avoid', title: 'Shadow-deploying agents with live write tools', detail: <>Shadow traffic must hit read-only or mocked tools — or you’ll refund customers twice.</> },
+            ],
+          },
+        ]}
+      />
+
       <KeyTakeaways
         items={[
-          'An eval = tasks + trials + graders + a harness. Run each task several times; agents are non-deterministic.',
+          'Start with error analysis: read ~100 traces, open-code, axial-code into a failure taxonomy, count — then write one targeted eval per important failure mode.',
+          'An eval = tasks + trials + graders + a harness + a resettable environment. Run each task several times; agents are non-deterministic.',
           'Grade the outcome (the real world state), not the agent’s description of it. Don’t over-constrain the path.',
           'Code graders first, LLM judges for nuance (binary, one criterion, calibrated against humans via TPR/TNR), humans for ground truth.',
           'pass@k rises with k (“can it ever?”), pass^k falls (“does it always?”). Customer-facing agents live and die by pass^k.',
-          'Start with 20–50 tasks from real failures; small sets are noisy, so don’t trust tiny deltas.',
+          'Start with 20–50 tasks from real failures; small sets are noisy, so put confidence intervals on every number and compare versions paired.',
+          'Test tool use directly (selection, arguments, recovery) and eval context changes like lazy-loaded tools; treat cost and latency as eval dimensions with budgets.',
+          'Version datasets, graders and judge configs; keep eval data out of prompts and training data; harden graders against reward hacking.',
           'Gate merges on a regression suite in CI; track a separate capability suite as your hill to climb.',
           'Online evals (sampled traces, judges, feedback, canaries, A/B) catch what offline can’t. Feed failures back in: the flywheel.',
         ]}
@@ -711,7 +1065,22 @@ export default function Post() {
           <a href="https://hamel.dev/blog/posts/evals/" target="_blank" rel="noreferrer">Your AI product needs evals</a>
         </li>
         <li>
-          <a href="https://hamel.dev/blog/posts/llm-judge/" target="_blank" rel="noreferrer">Hamel Husain — Using LLM-as-a-Judge for evaluation</a>
+          <a href="https://hamel.dev/blog/posts/llm-judge/" target="_blank" rel="noreferrer">Hamel Husain — Using LLM-as-a-Judge for evaluation</a> ·{' '}
+          <a href="https://hamel.dev/blog/posts/evals-faq/why-is-error-analysis-so-important-in-llm-evals-and-how-is-it-performed.html" target="_blank" rel="noreferrer">
+            Why error analysis matters, and how to do it
+          </a>{' '}
+          · <a href="https://newsletter.pragmaticengineer.com/p/evals" target="_blank" rel="noreferrer">A pragmatic guide to LLM evals for devs</a> (Pragmatic Engineer)
+        </li>
+        <li>
+          <a href="https://arxiv.org/abs/2411.00640" target="_blank" rel="noreferrer">Evan Miller (Anthropic) — Adding Error Bars to Evals</a> (2024)
+        </li>
+        <li>
+          <a href="https://www.anthropic.com/engineering/advanced-tool-use" target="_blank" rel="noreferrer">Anthropic — Introducing advanced tool use</a> (Tool Search Tool, Nov 2025) ·{' '}
+          <a href="https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool" target="_blank" rel="noreferrer">Tool search tool docs</a>
+        </li>
+        <li>
+          <a href="https://arxiv.org/abs/2404.13076" target="_blank" rel="noreferrer">Panickssery et al. — LLM Evaluators Recognize and Favor Their Own Generations</a> (2024) ·{' '}
+          <a href="https://www.promptfoo.dev/docs/red-team/" target="_blank" rel="noreferrer">promptfoo red teaming</a>
         </li>
         <li>
           <a href="https://arxiv.org/abs/2406.12045" target="_blank" rel="noreferrer">Yao et al. — τ-bench (introduces pass^k)</a> (2024)

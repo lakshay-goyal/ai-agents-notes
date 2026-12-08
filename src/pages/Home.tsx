@@ -32,7 +32,7 @@ function HeroScene() {
 function Staircase() {
   const nav = useNavigate()
   return (
-    <IsoScene unit={50} maxHeight={420} label="The learning path: seven parts, climbing like stairs">
+    <IsoScene unit={50} maxHeight={420} label="The learning path: eight parts, climbing like stairs">
       <IsoPlatform x={-0.3} y={-(PARTS.length - 1) * 1.3 - 0.3} w={1.6} d={(PARTS.length - 1) * 1.3 + 1.6} h={0.2} color="#efe8dc" />
       {PARTS.map((p, i) => (
         <IsoBlock
@@ -79,7 +79,7 @@ export default function Home() {
               from zero to production.
             </h1>
             <p className="mt-7 max-w-xl text-lg leading-relaxed text-muted">
-              Plain-English, highly visual notes on how AI agents work, how to build them with and without frameworks, and how to evaluate, secure, optimise and deploy them to the cloud.
+              Plain-English, highly visual notes on how AI agents work, how RAG and memory really work under the hood, how to build agents with and without frameworks, and how to evaluate, secure, optimise and deploy them to the cloud.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
               <Link to={`/post/${firstUnread.slug}`} className="group flex items-center gap-2 rounded-full bg-ink px-6 py-3.5 font-semibold text-white shadow-lift transition hover:bg-accent">
@@ -113,7 +113,7 @@ export default function Home() {
       <section className="mx-auto max-w-[1100px] px-5 pt-20">
         <div className="text-center">
           <div className="text-sm font-bold uppercase tracking-widest text-accent">The learning path</div>
-          <h2 className="mt-2 font-display text-4xl font-semibold tracking-tight text-ink">Seven steps up the staircase 🪜</h2>
+          <h2 className="mt-2 font-display text-4xl font-semibold tracking-tight text-ink">Eight steps up the staircase 🪜</h2>
           <p className="mx-auto mt-3 max-w-2xl text-muted">Each part builds on the one before. Click a step to jump to its chapters.</p>
         </div>
         <div className="mt-6">

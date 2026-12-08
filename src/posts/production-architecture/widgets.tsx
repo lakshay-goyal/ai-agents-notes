@@ -53,6 +53,7 @@ const GROUPS: { title: string; icon: string; items: string[] }[] = [
       'Side-effecting tools are idempotent (idempotency keys / unique constraints)',
       'Multi-step runs survive a worker crash (durable execution or checkpoints)',
       'Graceful shutdown: workers finish or hand back in-flight jobs on deploy',
+      'Users can cancel a run; finished runs notify via signed, retried webhooks',
     ],
   },
   {
@@ -63,6 +64,8 @@ const GROUPS: { title: string; icon: string; items: string[] }[] = [
       'Fallback models have been run through your eval suite (they behave differently!)',
       'You know your provider rate limits (RPM/TPM) and alert at ~80%',
       'Circuit breaker / cooldown takes a failing provider out of rotation',
+      'Tools are lazy-loaded (defer_loading + tool search) and tool results are size-capped',
+      'Model IDs are pinned; you track the provider’s deprecation dates',
     ],
   },
   {
@@ -93,6 +96,7 @@ const GROUPS: { title: string; icon: string; items: string[] }[] = [
       'Dashboards: p50/p95 latency, error rate, queue depth, cost per run, success rate',
       'Alerts that page a human, plus a runbook for “provider down” and “cost spike”',
       'Backups of Postgres tested by actually restoring them',
+      'Retention TTLs on transcripts, traces and files; a deletion path that reaches every store',
     ],
   },
 ]
@@ -148,5 +152,39 @@ export function ReadinessChecklist() {
         ))}
       </div>
     </div>
+  )
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Tool-definition tokens: eager vs lazy loading                             */
+/* -------------------------------------------------------------------------- */
+
+const toolTokenData = [
+  { name: '+ GitHub', eager: 18, lazy: 4 },
+  { name: '+ Slack', eager: 27, lazy: 4.5 },
+  { name: '+ Sentry', eager: 35, lazy: 5 },
+  { name: '+ Grafana', eager: 45, lazy: 5 },
+  { name: '+ Splunk', eager: 55, lazy: 5.5 },
+]
+
+export function ToolContextChart() {
+  return (
+    <ChartCard
+      title="Tool-definition tokens in context, per request"
+      subtitle="thousands of tokens · illustrative build-up; the ~55k total for these five servers and the 85%+ reduction come from Anthropic's tool-search docs"
+      caption="Eager loading grows linearly with every MCP server you connect. With deferred loading + tool search, context holds the search tool, a few hot tools and only the 3–5 tools actually discovered."
+    >
+      <ResponsiveContainer width="100%" height={280}>
+        <BarChart data={toolTokenData} margin={{ left: 0, right: 16 }}>
+          <CartesianGrid {...gridProps} />
+          <XAxis dataKey="name" {...axisProps} />
+          <YAxis {...axisProps} unit="k" />
+          <Tooltip {...tooltipProps} formatter={(v) => `${v}k tokens`} />
+          <Legend {...legendProps} />
+          <Bar dataKey="eager" name="All tools loaded up front" isAnimationActive={false} fill={SERIES[0]} radius={[4, 4, 0, 0]} />
+          <Bar dataKey="lazy" name="defer_loading + tool search" isAnimationActive={false} fill={SERIES[1]} radius={[4, 4, 0, 0]} />
+        </BarChart>
+      </ResponsiveContainer>
+    </ChartCard>
   )
 }

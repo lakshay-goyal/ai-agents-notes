@@ -1,4 +1,5 @@
 import {
+  BestPractices,
   Callout,
   CardGrid,
   ChatTrace,
@@ -14,7 +15,7 @@ import {
   Tabs,
   Term,
 } from '@/kit'
-import { AugmentedLLM, ExplodedAgent, LoopFlow } from './scenes'
+import { AugmentedLLM, ExplodedAgent, HardenedLoopFlow, LoopFlow } from './scenes'
 
 const PSEUDO = `def run_agent(goal, tools, max_steps=25):
     messages = [SYSTEM_PROMPT, user(goal)]           # instructions + goal
@@ -99,6 +100,90 @@ def run_agent(goal: str, max_steps: int = 25) -> str:
     return "Stopped: step budget exhausted."
 
 print(run_agent("CI is red on main. Find out why the tests fail and explain the fix."))`
+
+const PROD = `"""production_loop.py — the toy loop, hardened. Same heartbeat, more rails."""
+import hashlib, json, time
+from dataclasses import dataclass, field
+import anthropic
+
+client = anthropic.Anthropic(max_retries=4)  # SDK retries 429/5xx
+MODEL = "claude-opus-5-5"
+RISKY = {"refund_order", "send_email", "delete_record"}   # need a human
+PRICE_IN, PRICE_OUT = 4.00, 20.00   # $/MTok (simplified: ignores cache pricing)
+
+@dataclass
+class Budget:
+    max_steps: int = 30
+    max_usd: float = 2.00
+    max_seconds: float = 600
+    steps: int = 0
+    usd: float = 0.0
+    started: float = field(default_factory=time.monotonic)
+
+    def charge(self, usage) -> None:
+        self.steps += 1
+        self.usd += (usage.input_tokens * PRICE_IN
+                     + usage.output_tokens * PRICE_OUT) / 1e6
+
+    def exceeded(self) -> str | None:
+        if self.steps >= self.max_steps:
+            return "step limit"
+        if self.usd >= self.max_usd:
+            return "cost limit"
+        if time.monotonic() - self.started >= self.max_seconds:
+            return "time limit"
+        return None
+
+def run_agent(run_id: str, goal: str, store) -> dict:
+    # resume from the last checkpoint if this run crashed earlier
+    state = store.load(run_id) or {
+        "messages": [{"role": "user", "content": goal}], "seen": {}}
+    budget = Budget()
+
+    while True:
+        if reason := budget.exceeded():
+            return give_up(state, reason)      # summary of progress, not a crash
+
+        resp = client.messages.create(
+            model=MODEL, max_tokens=16000, system=SYSTEM,
+            tools=TOOLS, messages=state["messages"])
+        budget.charge(resp.usage)
+        state["messages"].append({"role": "assistant", "content": resp.content})
+
+        if resp.stop_reason == "end_turn":
+            if verify(state):                  # don't trust "done" — check it
+                store.save(run_id, state)
+                return {"status": "done", "answer": final_text(resp)}
+            state["messages"].append({"role": "user", "content":
+                "Verification failed: the tests still fail. Keep going."})
+            continue
+        if resp.stop_reason in ("max_tokens", "refusal"):
+            return escalate(state, resp.stop_reason)   # never run a cut-off call
+        if resp.stop_reason == "pause_turn":
+            continue                           # server tool paused: just resume
+
+        results = []
+        for call in (b for b in resp.content if b.type == "tool_use"):
+            sig = hashlib.sha256(
+                f"{call.name}{json.dumps(call.input, sort_keys=True)}".encode()
+            ).hexdigest()
+            state["seen"][sig] = state["seen"].get(sig, 0) + 1
+
+            if state["seen"][sig] > 2:         # loop detector
+                err = True
+                out = ("You already made this exact call twice. Try a "
+                       "different approach or explain what is blocking you.")
+            elif call.name in RISKY and not ask_human(run_id, call):
+                out, err = "A human reviewer rejected this action.", True
+            else:
+                out, err = run_tool(call.name, call.input,
+                                    idempotency_key=f"{run_id}:{call.id}",
+                                    timeout=60)
+            results.append({"type": "tool_result", "tool_use_id": call.id,
+                            "content": out[:8_000], "is_error": err})
+
+        state["messages"].append({"role": "user", "content": results})
+        store.save(run_id, state)              # checkpoint after EVERY step`
 
 export default function Post() {
   return (
@@ -216,6 +301,54 @@ A short summary: root cause, the change you made, and test results.`}
         “the tool is confusing” bugs. Standard plug-and-play tools come via <strong>MCP</strong> — see <PostLink to="tools-and-mcp" />.
       </Callout>
 
+      <h4>Too many tools? Load them lazily</h4>
+      <p>
+        Every tool definition is pasted into the context on <em>every</em> call. That’s fine for five tools and a disaster for fifty: Anthropic measured
+        five typical MCP servers (58 tools) at <strong>~55K tokens</strong> before the user has said a word. Big tool menus also make the model pick the
+        wrong tool more often. The fix is <strong>lazy loading</strong>: keep a few hot tools loaded, and let the model <em>search</em> for the rest when it
+        needs them.
+      </p>
+      <CodeBlock
+        lang="python"
+        title="lazy_tools.py — tool search + deferred loading (Claude API)"
+        code={`tools = [
+    # 1. The search tool itself is always loaded (never deferred)
+    {"type": "tool_search_tool_bm25_20251119", "name": "tool_search_tool_bm25"},
+
+    # 2. Hot-path tools you use on most requests stay loaded
+    SEARCH_ORDERS_TOOL,
+
+    # 3. Everything else: declared, but NOT put in the model's context
+    #    until a search surfaces it. Discovered schemas are appended,
+    #    so your prompt cache survives.
+    *[{**t, "defer_loading": True} for t in ALL_OTHER_TOOLS],  # e.g. 200 tools
+]
+
+response = client.messages.create(
+    model="claude-opus-5-5", max_tokens=16000, tools=tools, messages=messages,
+)`}
+        caption="In Anthropic’s tests, tool search cut tool-definition overhead from ~77K to ~8.7K tokens and raised tool-selection accuracy on large MCP evals. Claude Code and the Claude Agent SDK switch it on automatically once tool definitions exceed ~10% of the context window."
+      />
+      <Callout type="tip" title="Rules of thumb for the tool surface">
+        <ul>
+          <li>
+            <strong>Under ~10–15 tools:</strong> load them all — searching adds a round-trip. <strong>Dozens or hundreds:</strong> defer most and search.
+          </li>
+          <li>
+            <strong>Fewer, better tools beat many thin ones.</strong> One <code>search_orders(email, status)</code> beats <code>list_orders</code> +{' '}
+            <code>filter_orders</code> + <code>get_order</code>.
+          </li>
+          <li>
+            <strong>Don’t swap the tool list mid-run</strong> — tools sit at the very front of the prompt, so changing them invalidates the cache. Defer,
+            search, or use your provider’s “add/remove tool” mechanism instead.
+          </li>
+          <li>
+            For very large integrations, Anthropic also describes presenting MCP servers as <strong>code APIs on a filesystem</strong> that the agent browses
+            and imports on demand — one worked example dropped from ~150K to ~2K tokens. More in <PostLink to="tools-and-mcp" />.
+          </li>
+        </ul>
+      </Callout>
+
       <h3>🗄️ 4. Memory — short-term and long-term</h3>
       <p>Remember: the model itself is stateless. Every bit of “memory” is something the harness puts back into the context window.</p>
       <Tabs
@@ -244,8 +377,8 @@ A short summary: root cause, the change you made, and test results.`}
                   files (like a <code>CLAUDE.md</code> or <code>NOTES.md</code>), a database, or a vector store — and pulled back into context when relevant.
                 </p>
                 <p>
-                  Often exposed to the agent as tools (<code>remember()</code>, <code>search_memory()</code>) or via retrieval (RAG). Deep dive:{' '}
-                  <PostLink to="memory-and-rag" />.
+                  Often exposed to the agent as tools (<code>remember()</code>, <code>search_memory()</code>) or via retrieval (RAG). Overview:{' '}
+                  <PostLink to="memory-and-rag" />; deep dives: <PostLink to="rag-fundamentals" /> and <PostLink to="agent-memory" />.
                 </p>
               </>
             ),
@@ -313,6 +446,32 @@ A short summary: root cause, the change you made, and test results.`}
         run, and make the give-up path graceful (“here’s what I tried”). Some APIs now let you tell the model its budget so it can pace itself — Claude’s{' '}
         <em>task budgets</em> (beta) count down tokens during an agentic loop.
       </Callout>
+      <CompareTable
+        columns={['Budget / stop rule', 'What it catches', 'How to set it']}
+        rows={[
+          ['🔢 Max steps (turns)', 'Infinite loops, wandering', <>Start ~25–50 for coding/research, ~5–10 for support. Frameworks call it <code>max_turns</code> / <code>recursion_limit</code>.</>],
+          ['💸 Tokens / dollars per run', 'Expensive runs that technically “make progress”', 'Compute cost from usage after every call; warn at 80%, stop at 100%.'],
+          ['⏱️ Wall-clock time', 'Runs that blow the user’s patience or an SLA', 'Hand off to an async job (“we’ll email you”) instead of timing out silently.'],
+          ['🔁 No-progress detector', 'Thrashing: same call, same error, again and again', 'Hash (tool, args); after 2–3 repeats, inject a hint, then re-plan or escalate.'],
+          ['🧭 Model-visible budget', 'The model not knowing it should wrap up', <>Tell the model what’s left (a reminder message, or Claude’s beta <code>task_budget</code>) so it paces itself.</>],
+        ]}
+        caption="Hard limits live in the harness; a model-visible budget is a hint that helps the model finish gracefully — you need both."
+      />
+      <p>
+        The model also tells you <em>why</em> it stopped on every call, via <code>stop_reason</code>. A production harness handles every value, not just
+        the two in the toy loop:
+      </p>
+      <CompareTable
+        columns={['stop_reason', 'Meaning', 'Harness should…']}
+        rows={[
+          [<code>tool_use</code>, 'The model wants tool(s) run', 'Gate, run (in parallel if safe), return ALL results in one message, loop.'],
+          [<code>end_turn</code>, 'The model thinks it’s done', 'Verify the outcome if you can (tests, record exists), then return.'],
+          [<code>max_tokens</code>, 'Output hit your cap mid-reply', 'Never run a cut-off tool call. Raise max_tokens (and stream), or escalate.'],
+          [<code>pause_turn</code>, 'A long server-side tool turn paused', 'Send the conversation back as-is so the model can continue.'],
+          [<code>refusal</code>, 'The model declined (safety)', 'Don’t blindly retry. Log the category, fall back or hand to a human.'],
+          [<code>stop_sequence</code>, 'Hit a custom stop string you set', 'Handle according to your own protocol.'],
+        ]}
+      />
 
       <CardGrid cols={3}>
         <InfoCard icon="🧠" title="Model" color="accent">Decides. Never executes.</InfoCard>
@@ -428,6 +587,89 @@ A short summary: root cause, the change you made, and test results.`}
         </p>
       </Reveal>
 
+
+      <Section id="production-loop" emoji="🏗️">
+        From toy loop to production loop
+      </Section>
+      <p>
+        The 15-line loop is the right mental model, and it’s what most demos ship. Production adds rails at five points of the same heartbeat — without
+        changing its shape. Step through them:
+      </p>
+      <HardenedLoopFlow />
+      <CompareTable
+        columns={['Concern', 'Toy loop', 'Production loop']}
+        highlightCol={2}
+        rows={[
+          ['API failures', 'Crash on the first 529', 'SDK retries with backoff; fallback model; then park the run'],
+          ['Stopping', 'max_steps only', 'Steps + $ + time budgets, no-progress detection, verified “done”'],
+          ['stop_reason', 'tool_use vs “anything else”', 'Handles end_turn, tool_use, max_tokens, pause_turn, refusal'],
+          ['Risky actions', 'Run whatever the model asks', 'Policy gate; human approval for irreversible actions'],
+          ['Tool calls', 'Trust the arguments', 'Validate (strict schemas), timeouts, idempotency keys, capped output'],
+          ['Crashes', 'Start over (and maybe repeat side effects)', 'Checkpoint each step; resume from the last one'],
+          ['Visibility', 'print()', 'A trace per run: every call, tool, token and dollar'],
+        ]}
+      />
+      <CodeBlock lang="python" title="production_loop.py — the same loop with budgets, verification, loop detection, approvals and checkpoints" code={PROD} />
+      <Callout type="note" title="About ask_human()">
+        For readability it blocks here. In a real service you <strong>park</strong> the run instead: save state with the pending call, notify a reviewer
+        (Slack, email, a queue in your admin UI), return, and resume when the decision arrives — possibly hours later, on a different machine. The
+        checkpoint is what makes that possible. Durable-execution patterns for this are in <PostLink to="production-architecture" />.
+      </Callout>
+
+      <Section id="state-and-recovery" emoji="💾">
+        State, errors &amp; recovery
+      </Section>
+      <p>
+        An agent run is a long-lived process with <strong>state</strong>: the message history, the plan or to-do list, files it created, and — crucially —
+        the <em>side effects</em> it already caused in the world. Treat that state like any other important data:
+      </p>
+      <CardGrid cols={3}>
+        <InfoCard icon="📸" title="Checkpoint every step" color="aqua">
+          Persist messages + run metadata after each iteration (Postgres, Redis, or a framework checkpointer). A crash costs one step, not the whole run.
+        </InfoCard>
+        <InfoCard icon="🔑" title="Idempotent side effects" color="orange">
+          Pass a stable key (e.g. <code>run_id:tool_use_id</code>) to every write. A resumed or retried step can’t charge a card twice.
+        </InfoCard>
+        <InfoCard icon="🧾" title="One run ID everywhere" color="blue">
+          The same ID in logs, traces, checkpoints and tool calls, so you can replay exactly what happened.
+        </InfoCard>
+      </CardGrid>
+      <p>Not all errors are equal. Who handles them — the harness or the model — matters:</p>
+      <CompareTable
+        columns={['Failure', 'Example', 'Who handles it', 'Recovery']}
+        rows={[
+          ['Transient API error', '429, 529, network blip', 'Harness (SDK)', 'Retry with backoff + jitter; fallback model'],
+          ['Tool error', '“order 123 not found”', 'Model', <>Return it as a <code>tool_result</code> with <code>is_error</code> and a helpful message</>],
+          ['Bad arguments', 'Date in the wrong format', 'Harness → model', 'Strict schemas; validation error tells the model exactly what to fix'],
+          ['No progress', 'Same failing search 3×', 'Harness', 'Inject a hint → re-plan → escalate'],
+          ['Policy violation', 'Write outside allowed paths', 'Harness', 'Block; return “not allowed, because…” as an observation'],
+          ['Budget exhausted', '30 steps, still not done', 'Harness', 'Stop; summarise progress; hand off with the trace'],
+          ['Process crash', 'Pod restarted mid-run', 'Infrastructure', 'Resume from checkpoint; idempotency keys prevent duplicates'],
+        ]}
+      />
+      <Callout type="tip" title="Write errors for the model, not for a stack trace">
+        <p>
+          <code>KeyError: 'dt'</code> teaches the model nothing. <code>Invalid date "12/08". Use YYYY-MM-DD, e.g. "2026-12-08".</code> usually fixes the
+          next call. Keep error messages short — a 300-line traceback in context is pure noise. The HumanLayer “12-factor agents” guide calls this{' '}
+          <em>compacting errors into the context window</em>.
+        </p>
+      </Callout>
+      <h3>Pausing for a human</h3>
+      <p>
+        Human-in-the-loop isn’t a special framework feature — it’s a <strong>tool the agent can’t complete on its own</strong>. Either your harness gates a
+        risky tool (as above), or you give the agent an explicit <code>ask_human(question)</code> tool for when it’s unsure. Either way the loop pauses,
+        state is checkpointed, and the run resumes with the human’s answer as the tool result:
+      </p>
+      <ChatTrace
+        title="Approval as just another observation"
+        messages={[
+          { role: 'tool_call', name: 'refund_order', content: '{ "order_id": "A-1042", "amount_gbp": 180 }', meta: 'step 6' },
+          { role: 'guardrail', content: 'refund_order is irreversible → run parked, approval requested in #support-approvals (state checkpointed)' },
+          { role: 'tool_result', name: 'refund_order', content: 'Approved by sam@acme (after 14 min). Refund R-77812 issued.' },
+          { role: 'final', content: 'Your £180 refund for order A-1042 has been issued (ref R-77812). It usually reaches your card in 3–5 working days.' },
+        ]}
+      />
+
       <Section id="frameworks-map" emoji="🗺️">
         Same parts, different names
       </Section>
@@ -474,6 +716,146 @@ A short summary: root cause, the change you made, and test results.`}
         ]}
       />
 
+      <Section id="production-checklist" emoji="✅">
+        Production best practices
+      </Section>
+      <p>The anatomy, turned into a pre-launch checklist for your harness:</p>
+      <BestPractices
+        groups={[
+          {
+            label: 'The loop',
+            icon: '🔁',
+            items: [
+              {
+                level: 'must',
+                title: 'Enforce hard budgets in the harness: steps, tokens/$, wall-clock',
+                detail: 'Check before every model call. When one trips, stop gracefully with a progress summary — never crash, never loop forever.',
+              },
+              {
+                level: 'must',
+                title: 'Handle every stop_reason',
+                detail: (
+                  <>
+                    <code>tool_use</code>, <code>end_turn</code>, <code>max_tokens</code>, <code>pause_turn</code>, <code>refusal</code>. Never execute a tool
+                    call that was cut off by <code>max_tokens</code>.
+                  </>
+                ),
+              },
+              {
+                level: 'do',
+                title: 'Detect loops and no-progress',
+                detail: 'Hash (tool, arguments); after 2–3 identical calls, inject a hint, then re-plan or escalate. Cheap code, saves expensive runs.',
+              },
+              {
+                level: 'do',
+                title: 'Verify “done” in code when you can',
+                detail: 'Run the tests, re-fetch the record, re-check the totals. A natural stop is a claim, not a proof.',
+              },
+            ],
+          },
+          {
+            label: 'Tools',
+            icon: '🛠️',
+            items: [
+              {
+                level: 'must',
+                title: 'Lazy-load large tool sets',
+                detail: (
+                  <>
+                    Past ~10–15 tools, keep the hot ones loaded and defer the rest behind tool search (<code>defer_loading</code>). Tool definitions are re-sent
+                    on every call; 50+ eager tools can eat tens of thousands of tokens and hurt tool selection.
+                  </>
+                ),
+              },
+              {
+                level: 'must',
+                title: 'Validate arguments and cap results',
+                detail: 'Strict schemas, server-side validation, timeouts, and truncated/paginated outputs. A 2 MB tool result is a context-rot and cost bug.',
+              },
+              {
+                level: 'must',
+                title: 'Make side-effecting tools idempotent',
+                detail: (
+                  <>
+                    Pass a stable key like <code>run_id:tool_use_id</code>. Retries, resumes and duplicate model calls must not repeat a payment or email.
+                  </>
+                ),
+              },
+              {
+                level: 'do',
+                title: 'Return errors as observations, written for the model',
+                detail: 'is_error results with a short, actionable message (“use YYYY-MM-DD”) — not stack traces, and not exceptions that kill the loop.',
+              },
+              {
+                level: 'avoid',
+                title: 'Changing the tool list mid-run',
+                detail: 'Tools sit at the front of the prompt; swapping them invalidates the prompt cache. Defer and search, or use the provider’s add/remove mechanism.',
+              },
+            ],
+          },
+          {
+            label: 'Safety & humans',
+            icon: '🛡️',
+            items: [
+              {
+                level: 'must',
+                title: 'Put critical rules in code, not only in the prompt',
+                detail: 'Allow-lists, permission checks and approvals in the harness. The model can only request; your code decides what runs.',
+              },
+              {
+                level: 'must',
+                title: 'Gate irreversible actions behind human approval',
+                detail: 'Park the run (checkpoint + notify), resume on the decision. A rejection is just another observation the model can react to.',
+              },
+              {
+                level: 'do',
+                title: 'Give the agent an explicit way to ask for help',
+                detail: 'An ask_human / escalate tool beats an agent that guesses when it’s unsure. Tell it in the system prompt when to use it.',
+              },
+            ],
+          },
+          {
+            label: 'State & operations',
+            icon: '💾',
+            items: [
+              {
+                level: 'must',
+                title: 'Checkpoint after every step and make runs resumable',
+                detail: (
+                  <>
+                    Long runs will meet deploys, crashes and timeouts. Durable state turns those into a one-step hiccup — see{' '}
+                    <PostLink to="production-architecture" />.
+                  </>
+                ),
+              },
+              {
+                level: 'must',
+                title: 'Trace every run with one run ID',
+                detail: (
+                  <>
+                    Model calls, tool calls, arguments, results, tokens, cost and latency, all linked. See <PostLink to="observability" />.
+                  </>
+                ),
+              },
+              {
+                level: 'do',
+                title: 'Keep the main loop on one model; delegate cheap work',
+                detail: 'Caches are per model, so switching mid-run costs you. Hand sub-tasks to a sub-agent on a smaller model instead.',
+              },
+              {
+                level: 'avoid',
+                title: 'Letting history grow without bound',
+                detail: (
+                  <>
+                    Trim stale tool results, compact older turns, keep notes outside the window — see <PostLink to="prompt-and-context-engineering" />.
+                  </>
+                ),
+              },
+            ],
+          },
+        ]}
+      />
+
       <KeyTakeaways
         items={[
           'Every agent has the same anatomy: model, instructions, tools, memory, planning, environment, loop, guardrails and budgets.',
@@ -483,6 +865,9 @@ A short summary: root cause, the change you made, and test results.`}
           'Feedback from the environment (test results, errors, tool output) is what lets agents self-correct.',
           'Critical rules belong in code (guardrails), not only in the prompt. Always set a budget so the loop can’t run forever.',
           'Frameworks rename the parts (instructions, Runner, ToolNode, recursion_limit…) but the anatomy is identical.',
+          'Lazy-load big tool sets: keep hot tools loaded, defer the rest behind tool search — tool definitions are paid for on every call.',
+          'A production loop adds rails, not a new shape: multi-dimensional budgets, every stop_reason handled, loop detection, verified “done”, approvals, idempotent tools and per-step checkpoints.',
+          'Errors are routed: transient API errors → harness retries; tool/argument errors → the model as short actionable observations; no progress or exhausted budgets → escalate.',
         ]}
       />
 
@@ -499,6 +884,25 @@ A short summary: root cause, the change you made, and test results.`}
         </li>
         <li>
           <a href="https://www.anthropic.com/engineering/writing-tools-for-agents" target="_blank" rel="noreferrer">Anthropic — Writing effective tools for agents</a>
+        </li>
+        <li>
+          <a href="https://www.anthropic.com/engineering/advanced-tool-use" target="_blank" rel="noreferrer">Anthropic — Advanced tool use (tool search, programmatic tool calling, Nov 2025)</a> ·{' '}
+          <a href="https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool" target="_blank" rel="noreferrer">Tool search tool docs</a> ·{' '}
+          <a href="https://www.anthropic.com/engineering/code-execution-with-mcp" target="_blank" rel="noreferrer">Code execution with MCP</a>
+        </li>
+        <li>
+          <a href="https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents" target="_blank" rel="noreferrer">
+            Anthropic — Effective harnesses for long-running agents (Nov 2025)
+          </a>{' '}
+          (progress files, feature lists, git as state)
+        </li>
+        <li>
+          <a href="https://claude.com/blog/building-agents-with-the-claude-agent-sdk" target="_blank" rel="noreferrer">Anthropic — Building agents with the Claude Agent SDK</a>{' '}
+          (gather context → take action → verify work)
+        </li>
+        <li>
+          <a href="https://github.com/humanlayer/12-factor-agents" target="_blank" rel="noreferrer">HumanLayer — 12-Factor Agents</a> (own your control flow,
+          pause/resume, contact humans with tool calls, compact errors)
         </li>
         <li>
           <a href="https://lilianweng.github.io/posts/2023-06-23-agent/" target="_blank" rel="noreferrer">Lilian Weng — LLM Powered Autonomous Agents</a>{' '}

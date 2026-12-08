@@ -328,3 +328,221 @@ python -m garak --target_type openai --target_name <your-model> --probes prompti
 # 3) PyRIT (Microsoft): a Python framework for scripted, multi-turn red-team campaigns
 pip install pyrit
 `
+
+/* -------------------------------------------------------------------------- */
+/*  Added: secrets, approvals, supply chain, logging, incident response       */
+/* -------------------------------------------------------------------------- */
+
+export const EGRESS_PROXY = `
+# egress_proxy.py — run with:  mitmdump -s egress_proxy.py --listen-port 8080
+# Every sandbox / tool container gets HTTPS_PROXY=http://egress:8080 and NO direct route out.
+# The sandbox only ever holds the placeholder "PLACEHOLDER_STRIPE"; the real key lives here.
+import os
+from mitmproxy import http
+
+# host -> (header to set, secret name in your vault / env of THIS process only)
+CREDENTIALED_HOSTS = {
+    "api.stripe.com": ("Authorization", "STRIPE_KEY"),
+    "api.github.com": ("Authorization", "GITHUB_TOKEN"),
+}
+PLAIN_ALLOWED = {"pypi.org", "files.pythonhosted.org"}  # no secret attached
+
+
+def request(flow: http.HTTPFlow) -> None:
+    host = flow.request.pretty_host
+    if host not in CREDENTIALED_HOSTS and host not in PLAIN_ALLOWED:
+        # Deny by default: this is what stops ?d=<stolen data> leaving the building.
+        flow.response = http.Response.make(403, b"egress blocked by policy", {"X-Blocked-Host": host})
+        log_security_event("egress_denied", host=host, path=flow.request.path[:200])
+        return
+    if host in CREDENTIALED_HOSTS:
+        header, secret_name = CREDENTIALED_HOSTS[host]
+        # Never trust whatever the agent put in the header — overwrite it.
+        flow.request.headers[header] = f"Bearer {os.environ[secret_name]}"
+    # Optional: method/path rules, e.g. GitHub read-only for this agent
+    if host == "api.github.com" and flow.request.method not in ("GET", "HEAD"):
+        flow.response = http.Response.make(403, b"read-only agent")
+
+
+def response(flow: http.HTTPFlow) -> None:
+    # Some APIs echo request headers back. Scrub so the key can't reach the model.
+    for name, (header, secret_name) in CREDENTIALED_HOSTS.items():
+        secret = os.environ.get(secret_name, "")
+        if secret and flow.response and secret.encode() in flow.response.content:
+            flow.response.content = flow.response.content.replace(secret.encode(), b"[REDACTED]")
+
+
+def log_security_event(kind: str, **fields) -> None:
+    print({"event": kind, **fields})   # ship to your SIEM in real life
+`
+
+export const MANAGED_LOCKDOWN = `
+// Hosted option: Claude Managed Agents does the proxy + vault part for you.
+// 1) Environment: deny-by-default networking, only the hosts this job needs.
+{
+  "name": "invoice-agent-env",
+  "config": {
+    "type": "cloud",
+    "networking": {
+      "type": "limited",
+      "allowed_hosts": ["api.stripe.com"],
+      "allow_package_managers": false,
+      "allow_mcp_servers": true
+    }
+  }
+}
+
+// 2) Vault credential (environment_variable): the sandbox sees an opaque
+//    placeholder; the real secret is substituted into the request at egress.
+
+// 3) Agent tool permissions: server-side risk evaluation by default,
+//    a human for bash, and the web switched off because this job doesn't need it.
+{
+  "type": "agent_toolset_20260401",
+  "default_config": { "permission_policy": { "type": "auto" } },
+  "configs": [
+    { "name": "bash", "permission_policy": { "type": "always_ask" } },
+    { "name": "web_fetch", "enabled": false },
+    { "name": "web_search", "enabled": false }
+  ]
+}
+`
+
+export const MEMORY_GATE = `
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+
+@dataclass
+class MemoryWrite:
+    text: str
+    user_id: str
+    source: str                 # "user_turn" | "tool:web_fetch" | "tool:read_email" | ...
+    session_tainted: bool       # did this session read untrusted content?
+    created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    expires_at: datetime | None = None
+
+RISKY_PATTERNS = ("always ", "never ", "from now on", "send ", "forward ", "@", "http")
+
+def gate_memory_write(w: MemoryWrite) -> str:
+    """Decide what happens to a memory the agent wants to save. Returns the action taken."""
+    # 1. Provenance is mandatory: no source, no memory.
+    if not w.source:
+        return "rejected:no_provenance"
+    # 2. Memories that look like standing instructions are the dangerous kind.
+    looks_like_rule = any(p in w.text.lower() for p in RISKY_PATTERNS)
+    # 3. A tainted session may not silently write rules into long-term memory.
+    if w.session_tainted and looks_like_rule:
+        queue_for_user_confirmation(w)        # shown in a "things I remembered" UI
+        return "pending:user_confirmation"
+    # 4. Everything gets an expiry and is stored WITH its provenance, so recall can
+    #    show it as data ("you told me on 3 Dec…") and you can purge by source later.
+    w.expires_at = w.created_at + timedelta(days=90)
+    memory_store.save(w)                     # scanned by the same injection classifier on recall
+    return "saved"
+`
+
+export const AUDIT_EVENT = `
+{
+  "ts": "2026-12-08T10:42:17.311Z",
+  "event": "tool_call",
+  "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",     // joins the OpenTelemetry trace
+  "tenant_id": "acme", "user_id": "u_812", "session_id": "s_19c",
+  "agent": { "name": "mailpal", "version": "2026.12.03-2", "model": "claude-sonnet-5-5",
+             "prompt_sha": "a41f…", "tools_sha": "9e07…" },
+  "tool": "send_email", "risk": "EXTERNAL",
+  "args_digest": "sha256:77c1…",                      // full args in a restricted store
+  "args_preview": { "to": "bob@partner.com", "subject": "Q3 plan" },
+  "session_flags": { "tainted": true, "untrusted_sources": ["web:vendor.example"] },
+  "decision": "approved", "approved_by": "u_812", "approval_latency_ms": 8400,
+  "result": { "status": "ok", "bytes": 312 },
+  "cost_usd": 0.0041
+}
+`
+
+export const SPEND_LIMITER = `
+import time
+import redis
+
+r = redis.Redis()
+
+DAILY_USD = {"free": 0.50, "pro": 10.00, "enterprise": 200.00}
+TENANT_DAILY_USD = 2_000.00          # backstop for a whole customer
+GLOBAL_KILL_KEY = "kill:all_agents"   # flipped by on-call (see incident response)
+
+class BudgetExceeded(Exception): ...
+
+def charge(tenant: str, user: str, plan: str, est_usd: float) -> None:
+    """Call BEFORE each model call with a pessimistic estimate; reconcile after."""
+    if r.get(GLOBAL_KILL_KEY):
+        raise BudgetExceeded("agents paused by operator")
+    day = time.strftime("%Y-%m-%d")
+    user_key, tenant_key = f"spend:{day}:{user}", f"spend:{day}:t:{tenant}"
+    pipe = r.pipeline()
+    pipe.incrbyfloat(user_key, est_usd); pipe.expire(user_key, 172_800)
+    pipe.incrbyfloat(tenant_key, est_usd); pipe.expire(tenant_key, 172_800)
+    user_total, _, tenant_total, _ = pipe.execute()
+    if float(user_total) > DAILY_USD[plan] or float(tenant_total) > TENANT_DAILY_USD:
+        r.incrbyfloat(user_key, -est_usd); r.incrbyfloat(tenant_key, -est_usd)
+        raise BudgetExceeded("daily budget reached")
+`
+
+export const SUPPLY_CHAIN = `
+# ── Python deps: lock with hashes, install only what's locked ──────────────
+uv lock                                   # uv.lock records exact versions + hashes
+uv sync --locked                          # fail if the lock is out of date
+
+# ── Model weights: prefer safetensors, verify signatures when the publisher signs ──
+#    (pickle-based .bin/.pt files can execute code on load)
+pip install model-signing
+model_signing verify ./models/my-classifier \\
+  --signature model.sig \\
+  --identity "release-bot@example.com" \\
+  --identity-provider "https://accounts.google.com"
+
+# ── MCP servers & skills: pin versions, never "@latest" in production ─────
+#    .mcp.json  →  "args": ["-y", "@acme/crm-mcp@2.4.1"]   (not @acme/crm-mcp)
+uvx snyk-agent-scan@latest ./.mcp.json        # scan tool descriptions for poisoning
+uvx snyk-agent-scan@latest ./.claude/skills   # skills are code + instructions too
+`
+
+export const TOOL_PIN = `
+import hashlib, json
+
+def tool_fingerprint(tools: list[dict]) -> str:
+    """Hash exactly what the MODEL sees: names, descriptions and schemas."""
+    canonical = json.dumps(
+        sorted(({"name": t["name"], "description": t.get("description", ""),
+                 "schema": t.get("inputSchema", {})} for t in tools), key=lambda t: t["name"]),
+        sort_keys=True,
+    )
+    return hashlib.sha256(canonical.encode()).hexdigest()
+
+APPROVED = {"crm": "3f0c9a…", "calendar": "b71e22…"}   # recorded at security review
+
+async def connect_checked(name: str, session) -> list[dict]:
+    tools = (await session.list_tools()).tools
+    as_dicts = [t.model_dump() for t in tools]
+    fp = tool_fingerprint(as_dicts)
+    if fp != APPROVED.get(name):
+        # Rug pull or innocent upgrade? Either way a human looks before the model does.
+        alert_security(f"MCP server {name!r} tool definitions changed: {fp[:12]}")
+        raise PermissionError(f"{name}: tool definitions differ from approved version")
+    return as_dicts
+`
+
+export const KILL_SWITCH = `
+# Kill switches live OUTSIDE the agent — in a flag service the model cannot reach.
+from flags import flag   # LaunchDarkly / Unleash / a Redis key — anything fast & central
+
+def tool_allowed(tool: str, tenant: str) -> bool:
+    if flag("agents.all.paused"):                    # big red button
+        return False
+    if flag(f"tools.{tool}.disabled"):                # one tool, every tenant
+        return False
+    if flag(f"tenants.{tenant}.read_only") and RISK[tool] != "READ":
+        return False                                  # degrade, don't die
+    return True
+
+# In the permission wrapper, before every call:
+#   if not tool_allowed(name, ctx.tenant): return deny("temporarily disabled")
+`

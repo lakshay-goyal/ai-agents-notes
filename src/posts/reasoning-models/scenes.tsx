@@ -1,4 +1,4 @@
-import { FlowPlayer, IsoAgent, IsoBlock, IsoConnector, IsoDatabase, IsoDocs, IsoOrb, IsoPerson, IsoPlatform, IsoScene, IsoServer } from '@/kit'
+import { FlowPlayer, IsoAgent, IsoBlock, IsoConnector, IsoDatabase, IsoDocs, IsoLabel, IsoOrb, IsoPerson, IsoPlatform, IsoScene, IsoServer } from '@/kit'
 
 /*
  * Layout in SCREEN units: u = right, v = down. Converted to iso floor coords:
@@ -192,5 +192,44 @@ export function SignedChainScene({ edited = false }: { edited?: boolean }) {
         )
       })}
     </IsoScene>
+  )
+}
+
+/* ------------------------------ 5. Routing & cascades ------------------------------ */
+export function RoutingFlow() {
+  return (
+    <FlowPlayer
+      title="🔀 Route by difficulty, escalate on a failed check"
+      steps={[
+        { title: 'A request arrives', body: 'Support ticket: “Why was I charged twice?” Nothing about it says how hard it is yet.', active: ['user', 'router'] },
+        { title: '🏷️ A cheap router picks a lane', body: 'Rules or a tiny classifier call (Haiku, effort low) decide: billing FAQ → fast lane. Most traffic should land in the cheapest lane that holds quality on your evals.', active: ['router', 'fast'] },
+        { title: '⚡ Fast lane: low effort', body: 'Haiku 5.5 at low effort drafts the reply in about a second. Thinking is short because the task is easy.', active: ['fast', 'verify'] },
+        { title: '🧪 A check, not a vibe', body: 'Deterministic verifier: does the reply cite a real policy? Is the refund ≤ the order total? This one fails: two charges, but only one order matched.', active: ['verify', 'fail'] },
+        { title: '🧠 Escalate with feedback', body: 'A NEW conversation on Opus 5.5 at high effort, told exactly what failed. It reasons through the ledger and finds a pre-auth hold, not a double charge.', active: ['verify', 'deep', 'esc'] },
+        { title: '✅ Verified answer', body: 'The check passes and the answer ships. Log which lane solved it: that ratio is your real cost per solved ticket.', active: ['deep', 'verify', 'out', 'user'] },
+      ]}
+    >
+      {({ isActive, isDim }) => (
+        <IsoScene unit={38} maxHeight={430} label="A user, a router, three model lanes from fast to deep, a verifier, and an escalation path from the verifier to the deep lane">
+          <IsoPlatform {...at(2.4, 0, 15.5, 7)} w={15.5} d={7} />
+          <IsoPerson {...at(-4.6, 0, 0.6, 0.6)} z={0.25} label="user" active={isActive('user')} dim={isDim('user')} />
+          <IsoBlock {...at(-1.6, 0, 1, 1)} z={0.25} h={0.8} color="yellow" icon="🏷️" label="router" sublabel="rules / Haiku low" active={isActive('router')} dim={isDim('router')} />
+          <IsoBlock {...at(2.2, -2.4, 1, 1)} z={0.25} h={0.6} color="aqua" icon="⚡" label="Haiku · low" active={isActive('fast')} dim={isDim('fast')} />
+          <IsoBlock {...at(2.2, 0, 1, 1)} z={0.25} h={0.9} color="blue" icon="⚖️" label="Sonnet · medium" dim={!isActive('mid')} />
+          <IsoBlock {...at(2.2, 2.4, 1, 1)} z={0.25} h={1.3} color="violet" icon="🧠" label="Opus · high" active={isActive('deep')} dim={isDim('deep')} />
+          <IsoBlock {...at(6.9, 0, 1, 1)} z={0.25} h={0.7} color="green" icon="🧪" label="verifier" active={isActive('verify')} dim={isDim('verify')} />
+          <IsoDocs {...at(10.4, 0, 0.8, 0.8)} z={0.25} count={2} label="answer" active={isActive('out')} dim={isDim('out')} />
+          <IsoConnector from={pt(-4.1, 0, 0.6)} to={pt(-2.1, 0, 0.6)} color="orange" active={isActive('router')} dim={isDim('router')} />
+          <IsoConnector from={pt(-1.1, -0.2, 0.6)} to={pt(1.7, -2.3, 0.6)} color="aqua" packets={2} active={isActive('fast')} dim={isDim('fast')} />
+          <IsoConnector from={pt(-1.1, 0, 0.6)} to={pt(1.7, 0, 0.6)} color="blue" dim />
+          <IsoConnector from={pt(-1.1, 0.2, 0.6)} to={pt(1.7, 2.3, 0.6)} color="violet" dim />
+          <IsoConnector from={pt(2.7, -2.3, 0.6)} to={pt(6.4, -0.2, 0.6)} color="aqua" packets={1} active={isActive('fast') || isActive('fail')} dim={!(isActive('fast') || isActive('fail'))} label={isActive('fail') ? '✗ check failed' : undefined} />
+          <IsoConnector from={pt(6.5, 0.4, 0.5)} to={pt(2.7, 2.4, 0.5)} color="red" dashed packets={2} active={isActive('esc')} dim={isDim('esc')} />
+          {isActive('esc') && <IsoLabel {...ctr(5.4, 2.9)} z={0.3} text="escalate + feedback" />}
+          <IsoConnector from={pt(2.7, 2.2, 0.9)} to={pt(6.4, 0.3, 0.7)} color="violet" packets={1} active={isActive('out')} dim={isDim('out')} />
+          <IsoConnector from={pt(7.4, 0, 0.6)} to={pt(10.0, 0, 0.6)} color="green" active={isActive('out')} dim={isDim('out')} />
+        </IsoScene>
+      )}
+    </FlowPlayer>
   )
 }

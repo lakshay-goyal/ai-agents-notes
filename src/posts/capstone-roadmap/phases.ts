@@ -25,6 +25,7 @@ export const PHASES: Phase[] = [
       'You decided workflow vs agent (and why) for each sub-task',
       'Success criteria are numbers: resolution rate, policy violations, latency, cost per conversation',
       'You listed what the agent must NEVER do',
+      'A back-of-envelope cost model (calls × tokens × price) fits the cost target',
     ],
   },
   {
@@ -41,6 +42,7 @@ export const PHASES: Phase[] = [
       'Each case has a grader: exact check, rubric, or LLM-judge prompt',
       'A single command runs the suite and prints a score',
       'You ran it against a dumb baseline (e.g. plain LLM, no tools) and wrote the number down',
+      'Cases are tagged by category and split into a dev set (tune on it) and a held-out test set',
     ],
   },
   {
@@ -57,6 +59,7 @@ export const PHASES: Phase[] = [
       'System prompt is versioned in git (not pasted in a dashboard)',
       'Eval score beats the baseline from phase 2',
       'You read 20 transcripts by hand and wrote down failure patterns',
+      'Tracing is on from the first run (a local Langfuse/Phoenix is fine)',
     ],
   },
   {
@@ -73,22 +76,26 @@ export const PHASES: Phase[] = [
       'Tool calls are idempotent or guarded (no double refunds on retries)',
       'Tool-selection accuracy is measured in your evals (right tool, right args)',
       'Dangerous tools require confirmation or human approval',
+      'A tool budget: only the few hot tools load every turn; any long tail is deferred behind tool search',
+      'Tool results are trimmed or paginated so one call can’t flood the context',
     ],
   },
   {
     id: 'memory',
     n: 5,
-    icon: '🗄️',
-    title: 'Memory & RAG',
-    short: 'Memory',
+    icon: '🔎',
+    title: 'RAG & memory',
+    short: 'RAG & memory',
     color: 'aqua',
-    chapters: ['memory-and-rag'],
-    deliverable: 'Help-centre docs chunked, embedded and searchable; conversation history persisted; optional per-user long-term memory.',
+    chapters: ['rag-fundamentals', 'ingestion-pipelines', 'vector-search', 'retrieval-and-reranking', 'agent-memory'],
+    deliverable:
+      'An incremental ingestion pipeline over the help centre, hybrid retrieval + a reranker with citations, persisted conversation history, and a small per-user memory store with a write policy and a delete path.',
     doneWhen: [
-      'Retrieval has its own eval (recall@k on 30+ questions)',
-      'Answers cite the source doc they used',
-      'Context stays under budget even on long conversations (summarise / trim)',
-      'You can delete a user’s memory on request',
+      'Ingestion is incremental and idempotent: changed docs re-embed, deleted docs vanish from the index',
+      'Retrieval has its own eval (recall@k / MRR on 30+ labelled questions), before and after reranking',
+      'Answers cite their source; unanswerable questions get “I don’t know”, not a guess',
+      'Tenant / permission filters are applied in retriever code, never left to the prompt',
+      'Context stays under budget on long chats, and a user’s memory can be exported and deleted',
     ],
   },
   {
@@ -104,6 +111,7 @@ export const PHASES: Phase[] = [
       'The choice is justified by eval results, not hype',
       'You tried the simplest option first and kept it unless evals said otherwise',
       'Durable state / resumability needs are written down',
+      'Framework and SDK versions are pinned; upgrades go through the eval gate',
     ],
   },
   {
@@ -135,6 +143,7 @@ export const PHASES: Phase[] = [
       'Any user complaint can be traced to the exact run in < 2 minutes',
       'Dashboards show cost/conversation, p50/p95 latency, tool error rate',
       'PII is redacted before it reaches the tracing backend',
+      'Every trace carries run_id, tenant, prompt version and model id',
     ],
   },
   {
@@ -159,13 +168,14 @@ export const PHASES: Phase[] = [
     title: 'Production architecture & optimisation',
     short: 'Harden',
     color: 'yellow',
-    chapters: ['production-architecture', 'optimization', 'fine-tuning-and-rl'],
+    chapters: ['production-architecture', 'optimization'],
     deliverable: 'FastAPI service with SSE streaming, a job queue for slow work, retries/timeouts, prompt caching and model routing.',
     doneWhen: [
       'Streaming works end to end; long jobs run in a worker',
       'LLM/tool calls have timeouts, retries with backoff, and fallbacks',
       'Prompt caching + routing cut cost per conversation measurably',
       'A load test shows where it breaks',
+      'Side-effecting steps (refunds) are idempotent and survive a worker crash mid-run',
     ],
   },
   {
@@ -182,6 +192,7 @@ export const PHASES: Phase[] = [
       'Rollback is one command (previous image tag)',
       'Secrets live in .env on the server / a secrets manager, never in git or images',
       'Backups exist AND a restore was tested',
+      'SLOs, a staged rollout plan and an on-call runbook exist before the first real user',
     ],
   },
   {
@@ -198,6 +209,7 @@ export const PHASES: Phase[] = [
       'Every user thumbs-down is reviewable in one click',
       'Each week, new failure cases are added to the golden set',
       'The next prompt/model change is judged by the grown eval set',
+      'SLO burn-rate alerts page a named on-call human, who follows the runbook',
     ],
   },
 ]

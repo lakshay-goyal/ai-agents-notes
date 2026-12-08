@@ -71,6 +71,7 @@ Plain `<p>`, `<ul>`, `<ol>`, `<h3>`, `<strong>`, `<code>`, `<a>`, `<blockquote>`
 | `<Tabs tabs=[{label, content}]>` | Tabbed content. |
 | `<Reveal title>` | Collapsible "go deeper" section. |
 | `<KeyTakeaways items>` | End-of-chapter summary (always include one). |
+| `<BestPractices groups=[{label, icon?, items:[{level:'must'\|'do'\|'avoid', title, detail?}]}] title?>` | Production-readiness checklist, grouped. **Every chapter has one**, in a `production-checklist` section just before Key takeaways. |
 | `<Quiz question options=[{text, correct?, why?}]>` | 1-3 per chapter. |
 
 ### Code

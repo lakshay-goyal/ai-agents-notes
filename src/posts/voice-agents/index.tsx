@@ -1,4 +1,5 @@
 import {
+  BestPractices,
   Callout,
   CardGrid,
   ChatTrace,
@@ -19,9 +20,9 @@ import {
   Tabs,
   Term,
 } from '@/kit'
-import { livekitAgent, realtimePhone, runBash, voiceTests } from './code'
-import { CascadeScene, SpeechToSpeechScene, TransportScene, VoiceTurnFlow } from './scenes'
-import { LatencyBudgetChart, TruncationWidget } from './widgets'
+import { handoffCode, livekitAgent, loadTestCode, opsCode, realtimePhone, runBash, voiceTests } from './code'
+import { CascadeScene, HandoffScene, ResilienceScene, SpeechToSpeechScene, TransportScene, VoiceTurnFlow } from './scenes'
+import { LatencyBudgetChart, LoadTestChart, TruncationWidget, TurnWaterfall } from './widgets'
 
 export default function Post() {
   return (
@@ -352,6 +353,47 @@ export default function Post() {
         </li>
       </ul>
 
+      <Section id="lean-context" emoji="🧹">
+        Keep the prompt small: lazy tools, handoffs &amp; long calls
+      </Section>
+      <p>
+        In voice, every token in the prompt costs <em>latency</em>, not just money. The model has to read the instructions, every tool
+        definition and the whole call history before it can say its first word, and it does that every single turn. A “do everything” agent with
+        25 tools and a three-page prompt pays for it on every “yes” and “thank you”. It also picks the wrong tool more often: Anthropic’s{' '}
+        <a href="https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool">tool search docs</a> note that tool-choice
+        accuracy drops once you go past 30–50 tools.
+      </p>
+      <Callout type="analogy" title="The switchboard">
+        A good clinic doesn’t give the receptionist every binder in the building. She handles bookings, and transfers you to billing or a nurse
+        when you need them. Each person has a short manual for their job. Build your voice agent the same way.
+      </Callout>
+      <Figure caption="Lazy loading for voice: the front desk carries only the tools it needs. Billing and clinical tools (and their instructions) load only after a handoff. A human is always one transfer away." title="Handoffs keep every turn’s prompt small">
+        <HandoffScene />
+      </Figure>
+      <p>
+        In LiveKit Agents, a <strong>handoff</strong> is a function tool that returns a new <code>Agent</code>. The new agent brings its own
+        instructions and tools, and can take over the conversation history so the caller doesn’t repeat themselves. Pipecat and the OpenAI
+        Agents SDK have the same idea (flows and handoffs). See <PostLink to="multi-agent-systems" /> for the general pattern.
+      </p>
+      <CodeBlock lang="python" title="handoffs.py" code={handoffCode} />
+      <CardGrid cols={2}>
+        <InfoCard icon="🧰" title="Few tools per phase" color="accent">
+          Aim for a handful of tools per agent. If you connect MCP servers, expose only the tools that phase needs, or use tool search /
+          deferred loading where your stack supports it. Never load a 40-tool server into a phone agent “just in case”.
+        </InfoCard>
+        <InfoCard icon="📦" title="Cache the stable prefix" color="blue">
+          Instructions and tool definitions don’t change during a call, so put them first and cache them (<code>caching="ephemeral"</code> on the
+          Anthropic plugin). The cached prefix is read faster and costs a fraction of the price.
+        </InfoCard>
+        <InfoCard icon="🗜️" title="Summarise long calls" color="aqua">
+          A 20-minute call is a lot of history. Past a threshold, replace old turns with a short summary (who the caller is, what’s decided, what’s
+          pending). Keep exact values (dates, amounts, confirmation codes) as structured state, not just in prose. More in <PostLink to="agent-memory" />.
+        </InfoCard>
+        <InfoCard icon="🗣️" title="Speakable, small tool results" color="green">
+          Return “two pm or four thirty”, not 40 lines of JSON. Big results slow the next turn and tempt the model to read too much aloud.
+        </InfoCard>
+      </CardGrid>
+
       <Section id="transports" emoji="📡">
         Getting audio in and out: WebRTC, WebSockets and phone lines
       </Section>
@@ -410,6 +452,17 @@ export default function Post() {
           <code>realtime.call.incoming</code> webhook).
         </li>
       </ul>
+      <h3>Phone-line details that bite in production</h3>
+      <CompareTable
+        columns={['Feature', 'Why it matters', 'How']}
+        rows={[
+          [<strong>DTMF</strong>, 'Keypad tones are perfectly accurate. Speech isn’t, especially for long numbers', 'Offer “type your account number on the keypad” as a fallback, and for anything payment-related'],
+          [<strong>Warm transfer</strong>, 'A cold transfer makes the caller repeat everything', 'Brief the human first (a summary, or a whisper before connecting), then bridge the call'],
+          [<strong>Voicemail detection</strong>, 'Outbound agents that talk to an answering machine waste money and confuse people', 'Carrier answering-machine detection (e.g. Twilio AMD) plus a short, fixed voicemail script'],
+          [<strong>Caller ID trust</strong>, 'Unsigned outbound calls get flagged as “spam likely”', 'Register numbers and use carriers that sign calls (STIR/SHAKEN in the US)'],
+          [<strong>Hold &amp; silence</strong>, 'Callers put the agent on hold or go quiet', 'Set an idle timeout: check in once (“are you still there?”), then end the call politely'],
+        ]}
+      />
 
       <Quiz
         question="You’re building a voice assistant inside a mobile app used on spotty 4G. Which transport should carry audio between the phone and your backend?"
@@ -420,6 +473,47 @@ export default function Post() {
           { text: 'SSE', why: 'SSE is one-way (server → client). You need audio going both ways.' },
         ]}
       />
+
+      <Section id="hearing" emoji="👂">
+        Hearing and speaking well: noise, accents, numbers, names
+      </Section>
+      <p>
+        Most “the AI is dumb” complaints about voice agents are really <strong>hearing</strong> problems. The LLM got a wrong transcript and
+        did its best with it. A few cheap fixes cover most of them:
+      </p>
+      <CardGrid cols={2}>
+        <InfoCard icon="🔇" title="Clean the audio first" color="blue">
+          Noise suppression and echo cancellation <em>before</em> the VAD and STT: WebRTC’s built-in processing for apps, a noise-cancellation model
+          on the server for phone calls (LiveKit and Pipecat both offer one), or a provider option like OpenAI’s <code>noise_reduction</code>. Fewer
+          false barge-ins, fewer garbage transcripts.
+        </InfoCard>
+        <InfoCard icon="🏷️" title="Tell the STT your vocabulary" color="accent">
+          Product names, drug names, street names and your company name are exactly what generic STT gets wrong. Deepgram Nova-3 and Flux take{' '}
+          <a href="https://developers.deepgram.com/docs/keyterm">keyterm prompting</a> (up to 100 terms, no retraining); other vendors have custom
+          vocabularies. Update the list per call if you know the context.
+        </InfoCard>
+        <InfoCard icon="🔢" title="Confirm the entities that matter" color="orange">
+          Read back numbers in groups (“four one five… five five five…”), use spelling alphabets for codes, and validate in code (a phone number has
+          the right length, a date exists). Offer DTMF for long numbers.
+        </InfoCard>
+        <InfoCard icon="🌍" title="Plan for accents & languages" color="aqua">
+          Test with recordings from your real callers, not studio audio. If callers switch languages, pick a multilingual STT model or detect the
+          language on the first turn and route to a matching voice.
+        </InfoCard>
+        <InfoCard icon="🗣️" title="Normalise text for the ear" color="green">
+          Turn “14:30” into “two thirty pm”, “Dr.” into “doctor” and “$1,250” into words before TTS. Use pronunciation dictionaries or phoneme
+          hints for brand names. Strip markdown and URLs: spoken, they sound broken.
+        </InfoCard>
+        <InfoCard icon="🎚️" title="Match the voice to the job" color="pink">
+          Slower speech and shorter sentences for older callers or complex information. Let callers say “slower please” and honour it for the rest
+          of the call.
+        </InfoCard>
+      </CardGrid>
+      <Callout type="pro" title="Measure hearing separately">
+        Keep a set of real (consented) call snippets with human transcripts. Score WER and, separately, <strong>entity accuracy</strong> for names,
+        numbers and dates. A new STT model with a better headline WER can still be worse at phone numbers, and phone numbers are what break bookings.
+      </Callout>
+
 
       <Section id="stack" emoji="🧰">
         The stack in late 2026
@@ -582,6 +676,82 @@ export default function Post() {
         run thousands of these. Re-run them on every prompt or model change.
       </Callout>
 
+      <Section id="observability" emoji="🔭">
+        Observability: one trace per call, one span per turn
+      </Section>
+      <p>
+        “The agent felt slow on that call” is useless without data. A voice agent needs the same tracing as any agent (see{' '}
+        <PostLink to="observability" />), but organised around <strong>turns</strong>: one trace per call, and inside it, one span per stage of
+        every turn. Then a slow call becomes “turn 7: the calendar tool took 2.8 s” instead of a mystery.
+      </p>
+      <TurnWaterfall />
+      <CompareTable
+        columns={['Track per turn', 'Alert when (example thresholds)']}
+        rows={[
+          ['Voice-to-voice latency (p50 / p95), and each stage: end-of-turn delay, STT final, LLM TTFT, TTS first byte', 'p95 above your SLO (e.g. 1.5 s) for 5 minutes'],
+          ['Tool calls: name, latency, errors', 'A tool’s p95 doubles, or its error rate rises'],
+          ['Interruptions: barge-ins, false interruptions, “cut the caller off” events', 'Cut-off rate jumps after a turn-detection change'],
+          ['Empty or low-confidence transcripts, “sorry, I didn’t catch that” count', 'Spikes usually mean an audio or STT provider problem'],
+          ['Provider fallbacks triggered', 'Any sustained fallback: your primary is degraded'],
+          ['Per call: duration, transfers to a human, outcome, cost', 'Containment or cost per call moves sharply after a deploy'],
+        ]}
+      />
+      <ul>
+        <li>
+          <strong>Use what your framework emits.</strong> LiveKit Agents instruments each session with OpenTelemetry spans (user and agent turns,
+          STT-LLM-TTS steps, tool calls). Pass your own tracer provider with <code>set_tracer_provider</code> to send them to Langfuse,
+          Honeycomb or any OTLP backend. Pipecat has OpenTelemetry tracing too.
+        </li>
+        <li>
+          <strong>Link the trace to the audio and transcript</strong>, so you can listen to the exact turn that went wrong. Store recordings only
+          with consent, and apply PII redaction and a retention limit. LiveKit’s hosted recordings, for example, have PII redaction off by
+          default.
+        </li>
+        <li>
+          <strong>Sample production calls into your eval set.</strong> Every bad call is a free test case for the simulations above.
+        </li>
+      </ul>
+
+      <Section id="scaling" emoji="📈">
+        Scaling, load testing &amp; failover
+      </Section>
+      <p>
+        Voice agents are <strong>stateful and long-lived</strong>. A call holds a worker, several streaming connections and some CPU for VAD and
+        turn detection for minutes at a time. You can’t just add replicas behind a load balancer and hope. Three things keep a voice fleet
+        healthy:
+      </p>
+      <Figure caption="Calls go to warm workers that are under their load threshold. A worker being deployed drains (finishes its calls, takes no new ones). Every stage has an ordered fallback provider." title="A resilient voice deployment">
+        <ResilienceScene />
+      </Figure>
+      <Steps>
+        <Step title="Warm, load-aware workers">
+          Load VAD and turn-detector weights once per process (prewarm), keep idle processes ready, and stop accepting new calls above a load
+          threshold. In LiveKit the default threshold is 70% average CPU. Joining a call should take milliseconds, not a model download.
+        </Step>
+        <Step title="Drain, don’t kill">
+          On deploy, a worker gets SIGTERM, stops taking new calls, and finishes the ones it has, up to a drain timeout. Killing a pod mid-call
+          drops the caller. Set your orchestrator’s grace period longer than your typical call.
+        </Step>
+        <Step title="Fail over per stage">
+          STT, LLM and TTS providers all have bad days. Wrap each in an ordered fallback (LiveKit’s <code>FallbackAdapter</code> does this for
+          all three) so a provider outage becomes a slightly different voice, not a dead line. Run fallbacks in a different region or vendor.
+        </Step>
+      </Steps>
+      <CodeBlock lang="python" title="ops.py" code={opsCode} />
+      <h3>Load test before launch day</h3>
+      <p>
+        Latency under load is a different number from latency on your laptop. Ramp synthetic callers until p95 breaks your target, and you’ll
+        find the real limits: CPU per worker, <strong>concurrent-stream quotas</strong> at your STT/TTS/realtime providers (often the first wall
+        you hit), LLM rate limits, and SIP trunk channel limits.
+      </p>
+      <LoadTestChart />
+      <CodeBlock lang="python" title="load_test.py" code={loadTestCode} />
+      <Callout type="warn" title="Ask your providers about concurrency, in writing">
+        Most speech APIs limit concurrent streams per account, and the default can be far below what a launch needs. Ask for the quota, the
+        behaviour when you exceed it (reject or queue?), and a raised limit before you go live. Then set your own per-tenant caps so one big
+        customer can’t starve the rest.
+      </Callout>
+
       <Section id="production" emoji="🏭">
         Production: cost, consent and safety
       </Section>
@@ -640,20 +810,78 @@ export default function Post() {
           <strong>Fail gracefully.</strong> Have fallback STT/TTS providers configured, a “sorry, I didn’t catch that” path for empty transcripts,
           and a human transfer when confidence is low or the caller asks. A silent line is the worst possible failure.
         </li>
+        <li>
+          <strong>Never ship your API key to the browser.</strong> For browser or app clients talking straight to a realtime model over WebRTC,
+          your server mints a short-lived client secret (OpenAI: <code>POST /v1/realtime/client_secrets</code>) with the session config baked in,
+          and the client uses that. Rate-limit minting per user.
+        </li>
+        <li>
+          <strong>Guardrails run in parallel, not in series.</strong> In a cascade you can check the LLM’s text before it reaches TTS, a sentence
+          at a time, so a blocked sentence is never spoken. With speech-to-speech, transcripts can lag the audio, so rely more on tool-level
+          checks (server-side validation of every action) than on output filtering.
+        </li>
       </ul>
 
-      <Section id="checklist" emoji="✅">
-        Launch checklist
+      <Section id="production-checklist" emoji="✅">
+        Production best practices
       </Section>
-      <Steps>
-        <Step title="Pick the architecture on purpose">Cascade for control, audit and Claude-level tool use; speech-to-speech for natural feel and simplicity. Write down why.</Step>
-        <Step title="Write the prompt for the ear">Short sentences, no markdown, numbers in words, read-backs, an AI disclosure and a transfer rule.</Step>
-        <Step title="Set a latency budget and measure it">Voice-to-voice p50 and p95 per stage, from real phones in your users’ regions.</Step>
-        <Step title="Tune turn-taking and interruptions">Semantic turn detection, min/max delays, backchannel handling, flushed buffers, truncated history.</Step>
-        <Step title="Make tools voice-friendly">Preambles, async tools, short speakable results, confirmation before irreversible actions, a human handoff.</Step>
-        <Step title="Test in text, then in voice">Text-mode behaviour tests in CI, then simulated callers with noise, accents and interruptions.</Step>
-        <Step title="Ship with consent, privacy and fallbacks">Recording notice, PII redaction, retention limits, fallback providers, and a kill switch.</Step>
-      </Steps>
+      <p>
+        The launch checklist, as rules. Work through it top to bottom before real callers hear your agent.
+      </p>
+      <BestPractices
+        groups={[
+          {
+            label: 'Architecture & latency',
+            icon: '⏱️',
+            items: [
+              { level: 'must', title: 'Pick cascade vs speech-to-speech on purpose, and write down why', detail: 'Cascade for control, audit trails and Claude-level tool use. Speech-to-speech for natural feel and fewer moving parts. Hybrids are fine.' },
+              { level: 'must', title: 'Set a voice-to-voice latency budget per stage and track p95', detail: <>Endpointing, STT, LLM TTFT, TTS first audio, network. Measure from real phones in your users’ regions. A p95 of 2 s is a bug. See <PostLink to="optimization" />.</> },
+              { level: 'do', title: 'Stream everything and co-locate', detail: 'Streaming STT, LLM and TTS overlapping in time; workers in the same region as your model endpoints; connections opened before the call starts.' },
+              { level: 'do', title: 'Keep each turn’s prompt small', detail: <>Few tools per agent, handoffs to specialists instead of one giant toolset, a cached stable prefix, and summaries for long calls. See <PostLink to="multi-agent-systems" />.</> },
+            ],
+          },
+          {
+            label: 'Conversation mechanics',
+            icon: '🤝',
+            items: [
+              { level: 'must', title: 'Semantic turn detection with min/max delays, tuned per use case', detail: 'VAD for “is someone talking”, a turn model for “are they done”. Track the cut-off rate as your eagerness metric.' },
+              { level: 'must', title: 'Barge-in that flushes every buffer and truncates history', detail: 'Cancel LLM and TTS, clear the carrier/browser playback buffer, ignore backchannels, and keep only what the caller actually heard.' },
+              { level: 'do', title: 'Preambles and async tools for anything slow', detail: '“Let me check” before the call; keep talking while it runs; a single “still checking” after a few seconds of silence.' },
+              { level: 'must', title: 'Read back and validate entities before irreversible actions', detail: 'Names, dates, amounts, phone numbers, out loud and in code. Offer DTMF for long numbers.' },
+              { level: 'avoid', title: 'Markdown, lists, URLs and raw numbers in spoken output', detail: 'Write the prompt for the ear and normalise text before TTS (“two thirty pm”, not “14:30”).' },
+            ],
+          },
+          {
+            label: 'Reliability & scale',
+            icon: '📈',
+            items: [
+              { level: 'must', title: 'Ordered fallback for STT, LLM and TTS', detail: 'A provider outage should change the voice, not drop the call. Put fallbacks in a different vendor or region.' },
+              { level: 'must', title: 'Warm, load-aware workers that drain on deploy', detail: 'Prewarm model weights, cap load per worker, and give in-flight calls time to finish on SIGTERM.' },
+              { level: 'do', title: 'Load test with synthetic callers before launch', detail: 'Ramp until p95 breaks, and get provider concurrency quotas raised in writing before go-live.' },
+              { level: 'must', title: 'Always have a human exit', detail: 'A transfer tool with a summary (warm transfer), triggered by request, anger, emergencies, low confidence or repeated “didn’t catch that”.' },
+            ],
+          },
+          {
+            label: 'Quality & observability',
+            icon: '🔭',
+            items: [
+              { level: 'must', title: 'One trace per call, one span per stage per turn', detail: <>OpenTelemetry into your tracing backend, linked to the transcript and (consented) audio. See <PostLink to="observability" />.</> },
+              { level: 'do', title: 'Test behaviour in text mode in CI, then with simulated callers', detail: <>Text tests catch prompt and tool bugs in seconds. Voice simulations with noise, accents and interruptions catch the rest. See <PostLink to="evaluation" />.</> },
+              { level: 'do', title: 'Score hearing separately: WER and entity accuracy', detail: 'On your own call audio. Add keyterms for product, drug and place names; re-test when you change STT vendors.' },
+            ],
+          },
+          {
+            label: 'Trust, privacy & security',
+            icon: '⚖️',
+            items: [
+              { level: 'must', title: 'Disclose the AI and announce recording', detail: 'At the start of every call. Check all-party-consent rules where callers are, and get legal review before any outbound calling (TCPA in the US).' },
+              { level: 'must', title: 'Redact PII and set retention limits', detail: 'Transcripts, recordings and traces are personal data. Use STT or pipeline redaction, and never take card numbers through the LLM: use DTMF or a PCI-compliant flow.' },
+              { level: 'must', title: 'Ephemeral client secrets for browser/app clients', detail: 'Your server mints short-lived tokens; the real API key never leaves the backend.' },
+              { level: 'avoid', title: 'Voice as authentication, or cloning voices without consent', detail: <>Voices are easy to fake. Verify callers another way, and treat spoken instructions as untrusted input. See <PostLink to="security-and-guardrails" />.</> },
+            ],
+          },
+        ]}
+      />
 
       <KeyTakeaways
         items={[
@@ -664,7 +892,10 @@ export default function Post() {
           'On barge-in: stop fast, flush every buffer, ignore backchannels, and truncate history to what the caller actually heard.',
           'Slow tools need preambles or async execution. Confirm out loud before irreversible actions, and always offer a human.',
           'WebRTC for end users, WebSockets server-to-server, SIP for phone numbers — where audio is 8 kHz μ-law and accuracy drops.',
-          'Test behaviour in text mode in CI, then with simulated callers. Ship with AI disclosure, recording consent, PII redaction and fallbacks.',
+          'Keep every turn’s prompt small: a few tools per agent, handoffs to specialists, a cached prefix, summaries for long calls. In voice, prompt size is latency.',
+          'Most “dumb agent” bugs are hearing bugs: clean the audio, give the STT your vocabulary, read back entities, offer DTMF, normalise text for TTS.',
+          'Run it like infrastructure: one trace per call with a span per stage, warm load-aware workers that drain on deploy, per-stage provider fallbacks, and a load test before launch.',
+          'Test behaviour in text mode in CI, then with simulated callers. Ship with AI disclosure, recording consent, PII redaction, ephemeral client tokens and a human exit.',
         ]}
       />
 
@@ -697,6 +928,19 @@ export default function Post() {
         </li>
         <li>
           <a href="https://www.fcc.gov/document/fcc-makes-ai-generated-voices-robocalls-illegal">FCC — AI-generated voices in robocalls ruling (Feb 2024)</a>
+        </li>
+        <li>
+          <a href="https://docs.livekit.io/agents/logic/fallback-strategies/">LiveKit — Fallback strategies</a> ·{' '}
+          <a href="https://docs.livekit.io/testing/observability/tracing/">OpenTelemetry traces</a> ·{' '}
+          <a href="https://docs.livekit.io/agents/server/options/">Agent server options (load, draining)</a>
+        </li>
+        <li>
+          <a href="https://developers.openai.com/api/docs/guides/realtime-webrtc">OpenAI — Realtime over WebRTC (ephemeral client secrets)</a> ·{' '}
+          <a href="https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool">Anthropic — Tool search &amp; deferred loading</a>
+        </li>
+        <li>
+          <a href="https://developers.deepgram.com/docs/keyterm">Deepgram — Keyterm prompting</a> ·{' '}
+          <a href="https://developers.deepgram.com/docs/redaction">Redaction</a>
         </li>
       </ul>
 

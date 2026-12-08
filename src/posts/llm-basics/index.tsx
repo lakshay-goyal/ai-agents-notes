@@ -1,5 +1,6 @@
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import {
+  BestPractices,
   Callout,
   CardGrid,
   ChartCard,
@@ -27,7 +28,7 @@ import {
   tooltipProps,
 } from '@/kit'
 import { ContextWindowToy, CostCalculator, GenerationStrip, PRICES, TemperatureToy, TokenSplitter } from './toys'
-import { HeroScene, StatelessFlow, TrainingFlow } from './scenes'
+import { HeroScene, RetryFlow, StatelessFlow, TrainingFlow } from './scenes'
 
 const CONTEXT_HISTORY = [
   { name: 'GPT-3 (2020)', tokens: 2048 },
@@ -158,6 +159,68 @@ export default function Post() {
         and <strong>speed is measured in tokens per second</strong>. Hold that thought — we’ll come back to all three.
       </p>
 
+      <h3>Tokenisation pitfalls that bite in production</h3>
+      <p>
+        “≈4 characters per token” is fine for napkin maths and terrible for budgets. These are the ways token counts surprise teams once real traffic
+        arrives:
+      </p>
+      <CompareTable
+        columns={['Pitfall', 'Why it happens', 'What to do']}
+        rows={[
+          [
+            'Counting with the wrong tokeniser',
+            'Every model family has its own tokeniser, and it can change between generations (Anthropic’s Claude 4.7+ tokeniser uses up to ~35% more tokens than older Claude models for the same text). OpenAI’s tiktoken undercounts Claude tokens.',
+            'Count with the provider’s token-counting endpoint and the exact model ID. Re-baseline every budget when you switch models.',
+          ],
+          [
+            'Non-English text',
+            'Tokenisers learned mostly from English, so Hindi, Thai or Japanese can take several times more tokens for the same meaning.',
+            'Measure with real user text in every language you support; budget per language.',
+          ],
+          [
+            'Numbers, IDs, hashes, base64',
+            'Long digit strings, UUIDs and base64 have no “common words”, so they shatter into many tiny tokens.',
+            'Never paste base64 into a text prompt — send images/files as proper content blocks. Use short IDs in tool results.',
+          ],
+          [
+            'Pretty-printed JSON',
+            'Indentation, repeated keys and null fields are all tokens, on every step of an agent loop.',
+            'Minify tool results, drop empty fields, and use compact tables (CSV-ish) for big lists.',
+          ],
+          [
+            'Images & PDFs',
+            'Images are converted into tokens roughly in proportion to their pixel area; PDFs cost text plus page images.',
+            'Resize and crop before sending; count a sample to learn the real cost.',
+          ],
+          [
+            'Invisible characters',
+            'Zero-width spaces, odd Unicode and trailing whitespace change tokenisation — and can hide injected instructions.',
+            'Normalise input (e.g. Unicode NFKC) and strip control characters at the edge of your system.',
+          ],
+        ]}
+      />
+      <CodeBlock
+        lang="python"
+        title="count_before_you_send.py — exact counts from the model you’ll actually call"
+        code={`import anthropic
+
+client = anthropic.Anthropic()
+
+# counts are model-specific: use the SAME model as inference
+n = client.messages.count_tokens(
+    model="claude-sonnet-5-5",
+    system=SYSTEM_PROMPT,
+    tools=TOOLS,              # tool definitions count too!
+    messages=history,
+).input_tokens
+
+# YOUR budget: deliberately far below the 1M window
+CONTEXT_BUDGET = 200_000
+if n > CONTEXT_BUDGET:
+    history = compact(history)  # trim/summarise BEFORE sending`}
+        caption="Token counting is a separate, free endpoint (it has its own rate limit). Use it in tests and for big or user-supplied inputs; for everyday calls, read usage from the response."
+      />
+
       <Section id="context-window" emoji="🪟">
         The context window: the model’s desk
       </Section>
@@ -233,6 +296,19 @@ export default function Post() {
           <code>effort</code> setting. The <em>concept</em> still matters enormously though: it’s why outputs vary run to run — and why you must test an agent
           on many runs, not one (see <PostLink to="evaluation" />).
         </p>
+      </Callout>
+      <Callout type="warn" title="“Temperature 0” was never truly deterministic">
+        <p>
+          Even greedy decoding can give different answers to the same prompt. In a September 2025 experiment, Thinking Machines Lab sampled 1,000
+          completions at temperature 0 from an open model and got <strong>80 different outputs</strong> (they agreed for the first 102 tokens, then
+          diverged). The cause is mundane: GPU kernels whose arithmetic depends on the batch size, and the batch size depends on how busy the server is —
+          which you can’t see. Hosted models add more drift (hardware changes, model updates).
+        </p>
+        <ul>
+          <li>Never write tests that expect an exact string. Check <strong>properties</strong> (valid schema, right facts, right tool called) or use a grader.</li>
+          <li>If you need an identical replay (audits, support tickets), <strong>store the output</strong> — don’t expect to regenerate it.</li>
+          <li>Judge quality over <strong>many runs</strong>, and track pass <em>rates</em>, not single passes.</li>
+        </ul>
       </Callout>
 
       <Section id="messages-and-roles" emoji="💬">
@@ -446,6 +522,22 @@ response = client.messages.parse(
 receipt = response.parsed_output    # a validated Receipt object, not a string!
 print(receipt.total, receipt.currency)   # 3.65 GBP`}
       />
+      <Callout type="pro" title="Guaranteed shape ≠ guaranteed truth">
+        <ul>
+          <li>
+            The schema guarantees <em>valid JSON with your fields</em> — not that <code>total</code> is the right number. Still validate business rules
+            (totals add up, dates are in range) in code.
+          </li>
+          <li>
+            Check <code>stop_reason</code> first: <code>max_tokens</code> means the output was cut off; <code>refusal</code> means the model declined. In
+            both cases there may be nothing valid to parse.
+          </li>
+          <li>
+            Keep schemas simple and flat; not every JSON Schema feature is supported. The first request with a new schema can be slower while the provider
+            compiles it, then it’s cached — so don’t generate schemas dynamically per request.
+          </li>
+        </ul>
+      </Callout>
       <p>
         You’ll see the same idea again in <PostLink to="tools-and-mcp" />: a <strong>tool call</strong> is really just structured output — the model filling
         in a JSON form that says “call <code>get_weather</code> with <code>city=Delhi</code>”.
@@ -567,6 +659,56 @@ print(receipt.total, receipt.currency)   # 3.65 GBP`}
         </ul>
       </Callout>
 
+      <h3>Worked example: what one agent run really costs</h3>
+      <p>
+        Let’s do the maths a production engineer does before launch. Take a modest agent: an 8K-token system prompt + tool definitions, 20 steps, each
+        step adding ~2K tokens of tool results and replies to the history, and ~600 output tokens per step (thinking included). Because the API is stateless,
+        step 20 re-reads everything from steps 1–19:
+      </p>
+      <CompareTable
+        columns={['', 'Input tokens (all 20 calls)', 'Output tokens', 'Cost per run', 'Per 10K runs / month']}
+        highlightCol={3}
+        rows={[
+          ['Opus 5.5, no caching', '540K at $4/MTok', '12K at $20/MTok', '≈ $2.40', '≈ $24,000'],
+          ['Opus 5.5, prompt caching', '494K cache reads at $0.20 + 46K cache writes at $5', '12K at $20/MTok', '≈ $0.57', '≈ $5,700'],
+          ['Sonnet 5.5, prompt caching', '494K reads at $0.10 + 46K writes at $2.50', '12K at $10/MTok', '≈ $0.28', '≈ $2,800'],
+        ]}
+        caption="Illustrative workload, list prices Dec 2026. Cache writes on the 5-minute TTL cost 1.25× input; reads cost 0.05× on these two models. Same task, ~8× cost spread — from two engineering decisions."
+      />
+      <p>
+        Two lessons: <strong>input tokens dominate agent bills</strong> (540K in vs 12K out here), and <strong>caching is not optional</strong> for loops. Don’t
+        estimate in a spreadsheet forever — compute the real cost of every response from its <code>usage</code> block and log it:
+      </p>
+      <CodeBlock
+        lang="python"
+        title="cost.py — price every response from its usage block"
+        code={`# $/MTok — Claude Opus 5.5 list prices (keep in config, not code)
+PRICE = {"input": 4.00, "cache_write_5m": 5.00, "cache_read": 0.20, "output": 20.00}
+
+def cost_usd(usage) -> float:
+    """Cost of ONE response. Total input = input + cache writes + cache reads."""
+    written = usage.cache_creation_input_tokens or 0   # written to cache
+    read = usage.cache_read_input_tokens or 0          # served from cache
+    return (
+        usage.input_tokens * PRICE["input"]            # uncached input
+        + written * PRICE["cache_write_5m"]
+        + read * PRICE["cache_read"]
+        + usage.output_tokens * PRICE["output"]        # includes thinking
+    ) / 1_000_000
+
+run_cost = 0.0
+for step in agent_steps():                 # your loop
+    response = step.response
+    run_cost += cost_usd(response.usage)
+    if run_cost > 1.00:                    # hard per-run budget
+        raise BudgetExceeded(run_cost)`}
+      />
+      <Callout type="tip" title="Judge cost per successful task, not per call">
+        A cheap model that needs three retries, or a low effort setting that makes the agent take 40 steps instead of 15, can cost more than the
+        “expensive” option. Measure <strong>cost per completed task</strong> on a real eval set before routing traffic — more in{' '}
+        <PostLink to="optimization" />.
+      </Callout>
+
       <Section id="first-api-call" emoji="🐍">
         Your first API call
       </Section>
@@ -665,6 +807,189 @@ console.log("tokens in/out:", response.usage.input_tokens, response.usage.output
         </p>
       </Reveal>
 
+      <Section id="streaming" emoji="🌊">
+        Streaming: show tokens as they’re born
+      </Section>
+      <p>
+        Remember that output is written one token at a time. Without streaming, your user stares at a spinner until the <em>last</em> token is done. With{' '}
+        <Term tip="Receiving the response incrementally (as server-sent events) while the model is still generating, instead of waiting for the full reply.">streaming</Term>,
+        the API sends tokens over a long-lived HTTP connection as{' '}
+        <Term tip="A simple web standard where the server keeps a connection open and pushes a sequence of small text events to the client.">server-sent events (SSE)</Term>{' '}
+        the moment they’re generated. Total time is the same; <em>perceived</em> latency drops from “20 seconds” to “instant”.
+      </p>
+      <Pipeline
+        stages={[
+          { icon: '🎬', title: 'Start', desc: 'message_start', color: 'violet', detail: 'Arrives first. Carries the message id, model and input token usage.' },
+          { icon: '🧱', title: 'Block start', desc: 'content_block_start', color: 'blue', detail: 'One per content block. Tells you what kind of block is starting: text, thinking or tool_use.' },
+          { icon: '💧', title: 'Deltas ×N', desc: 'content_block_delta', color: 'aqua', detail: 'Text deltas for text, partial JSON for tool inputs, thinking deltas for thinking. Append them in order.' },
+          { icon: '🏁', title: 'Stop reason', desc: 'message_delta', color: 'orange', detail: 'Near the end: why it stopped and how many output tokens you were billed for.' },
+          { icon: '✅', title: 'Done', desc: 'message_stop', color: 'green', detail: 'The stream is complete. (An error event can also arrive mid-stream — handle it!)' },
+        ]}
+        caption="The Anthropic Messages API streaming event sequence (OpenAI’s Responses API uses similarly named typed events). The SDK helpers assemble these for you."
+      />
+      <CodeBlock
+        lang="python"
+        title="stream.py — print as it arrives, then inspect the final message"
+        code={`import anthropic
+
+client = anthropic.Anthropic()
+
+with client.messages.stream(
+    model="claude-sonnet-5-5",
+    max_tokens=64000,     # big outputs: stream (non-streaming risks HTTP timeouts)
+    messages=[{"role": "user", "content": "Write an onboarding guide for new devs."}],
+) as stream:
+    for text in stream.text_stream:          # just the text deltas
+        print(text, end="", flush=True)
+
+    final = stream.get_final_message()       # the fully assembled Message
+
+print("\\nstop:", final.stop_reason, "| out tokens:", final.usage.output_tokens)
+if final.stop_reason == "max_tokens":
+    print("⚠️ cut off — raise max_tokens or ask for a shorter answer")`}
+      />
+      <Callout type="warn" title="Streaming gotchas">
+        <ul>
+          <li>
+            <strong>Errors can arrive mid-stream</strong> (e.g. an <code>overloaded_error</code> event after half the answer is on screen). Your UI needs
+            a “something went wrong — retry?” state for partially rendered replies.
+          </li>
+          <li>
+            <strong>Don’t act on partial tool-call JSON.</strong> Wait for the block to finish (or validate the parsed input against its schema) before
+            running a tool.
+          </li>
+          <li>
+            <strong>Thinking can look like a frozen screen.</strong> On current Claude models thinking text is omitted by default; show a “thinking…”
+            indicator or request a summarised display.
+          </li>
+          <li>
+            <strong>Proxies buffer.</strong> nginx and some load balancers hold SSE until the response ends unless you disable buffering — see{' '}
+            <PostLink to="production-architecture" />.
+          </li>
+        </ul>
+      </Callout>
+
+      <Section id="reliability" emoji="🧯">
+        When calls fail: errors, rate limits &amp; retries
+      </Section>
+      <p>
+        At scale, some fraction of calls will fail — capacity blips, rate limits, your own bugs. A demo ignores this; a product can’t. The first skill is
+        telling <strong>retryable</strong> failures (wait and try again) from <strong>non-retryable</strong> ones (retrying just wastes time):
+      </p>
+      <CompareTable
+        columns={['Response', 'What it means', 'Retry?', 'What to do']}
+        rows={[
+          [<code>400 invalid_request</code>, 'Malformed request: bad params, too many tokens, a removed parameter', '❌', 'Fix the code. Log the request-id.'],
+          [<code>401 / 403</code>, 'Bad or missing key, or no permission', '❌', 'Check secrets and workspace; alert.'],
+          [<code>404 not_found</code>, 'Wrong or retired model ID (or endpoint)', '❌', 'Use a valid, pinned model — see the next section.'],
+          [<code>413 too_large</code>, 'Request body over the size limit', '❌', 'Upload big files once (Files API) and reference them.'],
+          [<code>429 rate_limit</code>, 'Too many requests / tokens per minute, a sudden ramp — or the monthly spend cap', '✅ (not the spend cap)', 'Honour retry-after; smooth traffic; cache to cut input tokens.'],
+          [<code>500 / 529 overloaded</code>, 'Provider error or temporary capacity crunch', '✅', 'Backoff, then fall back to another model, region or a queue.'],
+          [<>200 + <code>stop_reason</code></>, '“Success” that isn’t: max_tokens (cut off) or refusal (declined)', '⚠️', 'Check stop_reason on every response before using content.'],
+        ]}
+      />
+      <RetryFlow />
+      <h3>Rate limits in one paragraph</h3>
+      <p>
+        Providers limit each organisation per model on <strong>requests per minute (RPM)</strong>, <strong>input tokens per minute (ITPM)</strong> and{' '}
+        <strong>output tokens per minute (OTPM)</strong>, using a{' '}
+        <Term tip="A rate-limiting algorithm where capacity refills continuously up to a maximum, rather than resetting at fixed intervals. Short bursts can drain it.">token bucket</Term>{' '}
+        that refills continuously — so a burst can trip a limit even when your per-minute average looks fine. Anthropic also applies <em>ramp limits</em> to
+        sudden traffic spikes. One very useful detail: on Claude, <strong>tokens read from the prompt cache don’t count toward ITPM</strong>, so good
+        caching directly raises your throughput. Every response carries <code>anthropic-ratelimit-*-remaining</code> headers you can watch before you hit
+        the wall.
+      </p>
+      <CodeBlock
+        lang="python"
+        title="resilient_call.py — let the SDK retry, handle what it can’t"
+        code={`import logging
+import anthropic
+
+log = logging.getLogger("llm")
+client = anthropic.Anthropic(
+    max_retries=4,   # SDK retries 408/409/429/5xx + network errors, w/ backoff
+    timeout=120.0,   # secs per attempt; worst case ≈ timeout × (retries + 1)
+)
+
+PRIMARY, FALLBACK = "claude-opus-5-5", "claude-sonnet-5-5"
+
+def ask(messages: list, model: str = PRIMARY):
+    try:
+        r = client.messages.create(model=model, max_tokens=16000, messages=messages)
+    except anthropic.BadRequestError as e:        # 400 — our bug: never retry
+        log.error("bad request: %s", e.message)
+        raise
+    except anthropic.NotFoundError:               # 404 — wrong or retired model ID
+        log.critical("model %s not found — check deprecations", model)
+        raise
+    except anthropic.RateLimitError:              # 429 still failing after SDK retries
+        raise                                     # let a queue re-schedule the job later
+    except anthropic.InternalServerError:         # 5xx / 529 overloaded after retries
+        if model != FALLBACK:
+            log.warning("falling back to %s", FALLBACK)
+            return ask(messages, model=FALLBACK)  # degrade, don't die
+        raise
+
+    # log the request-id: support will ask for it
+    log.info("ok model=%s request_id=%s", model, r._request_id)
+    if r.stop_reason in ("max_tokens", "refusal"):
+        # incomplete: retry with more room, rephrase, or escalate
+        log.warning("incomplete response: %s", r.stop_reason)
+    return r`}
+      />
+      <Callout type="danger" title="Retries + side effects = double charges">
+        Retrying a <em>model call</em> is safe. Retrying a <em>tool</em> that sends an email or charges a card is not — the first attempt may have
+        succeeded before the timeout. Give side-effecting operations an <strong>idempotency key</strong> so a retry can’t do the thing twice. We build this
+        into the agent loop in <PostLink to="anatomy-of-an-agent" /> and <PostLink to="production-architecture" />.
+      </Callout>
+
+      <Section id="model-lifecycle" emoji="🏷️">
+        Models are moving targets: pinning, versions &amp; deprecation
+      </Section>
+      <p>
+        A model ID is a dependency, just like a library version — except it <em>will</em> be retired. Anthropic’s published lifecycle has four stages, and
+        for publicly released models it promises at least <strong>60 days’ notice</strong> before retirement. After that, requests to the old ID fail with a
+        404. Other providers have similar policies with different timelines.
+      </p>
+      <Pipeline
+        stages={[
+          { icon: '🟢', title: 'Active', desc: 'fully supported', color: 'green', detail: 'Recommended for use. Each active model lists a “not sooner than” retirement date.' },
+          { icon: '🟡', title: 'Legacy', desc: 'no more updates', color: 'yellow', detail: 'Still works, no longer updated; likely to be deprecated in future.' },
+          { icon: '🟠', title: 'Deprecated', desc: 'retirement date set', color: 'orange', detail: 'Still works but not recommended. A replacement and a retirement date are announced (and active users are emailed).' },
+          { icon: '🔴', title: 'Retired', desc: 'requests fail', color: 'red', detail: 'The ID returns 404 not_found_error. Any code still pointing at it is down.' },
+        ]}
+        caption="Anthropic’s model lifecycle (see the Model deprecations page). Partner clouds such as Bedrock and Vertex set their own dates."
+      />
+      <p>Three other things change under you, even when the model ID doesn’t:</p>
+      <ul>
+        <li>
+          <strong>API versions.</strong> Anthropic’s <code>anthropic-version</code> header pins request/response shapes. For example, API version{' '}
+          <code>2026-10-21</code> removed <code>temperature</code>/<code>top_p</code>/<code>top_k</code> — upgrading the SDK moves you to it.
+        </li>
+        <li>
+          <strong>Defaults and behaviour.</strong> A new model may change default effort, tokeniser, refusal behaviour or which parameters it accepts
+          (assistant prefill and forced tool choice were removed on recent Claude models). Prompts tuned for the old model may now be too prescriptive.
+        </li>
+        <li>
+          <strong>Floating aliases.</strong> Some providers offer “latest” aliases that silently move to a new snapshot. Convenient in a notebook; a
+          surprise regression in production.
+        </li>
+      </ul>
+      <Steps>
+        <Step title="Pin the exact model ID in config, not in code">
+          One place (<code>LLM_MODEL=claude-opus-5-5</code>), logged on every trace, so you always know which model produced which output.
+        </Step>
+        <Step title="Subscribe to deprecation notices">
+          Watch the provider’s deprecations page and emails; put retirement dates in your team calendar the day they’re announced.
+        </Step>
+        <Step title="Run your eval suite on the candidate model">
+          Re-count tokens, re-tune effort, remove parameters the new model rejects, and compare quality, cost and latency per task.
+        </Step>
+        <Step title="Canary, then roll forward — with a rollback">
+          Send 5% of traffic to the new model, watch dashboards, then ramp. Keep the old ID one config flip away until the retirement date.
+        </Step>
+      </Steps>
+
       <Quiz
         question="Your agent’s 25th step is much more expensive than its 1st, even though the new user input is tiny. Why?"
         options={[
@@ -675,6 +1000,192 @@ console.log("tokens in/out:", response.usage.input_tokens, response.usage.output
             why: 'Exactly. Step 25 pays for steps 1–24 again. Prompt caching and context trimming are the fixes.',
           },
           { text: 'Providers charge more for later requests', why: 'Pricing is per token, not per request number.' },
+        ]}
+      />
+      <Quiz
+        question="Overnight, every request from your nightly batch job fails with HTTP 404 not_found_error. Nothing in your code changed. Most likely cause?"
+        options={[
+          { text: 'The provider is overloaded', why: 'Overload is a 529 (or 5xx) — and it’s retryable. A 404 is not.' },
+          {
+            text: 'The model ID you hard-coded reached its retirement date',
+            correct: true,
+            why: 'Retired models return 404. Pin model IDs in config, watch deprecation notices (≥60 days’ notice for Anthropic’s public models) and migrate before the date.',
+          },
+          { text: 'You hit your rate limit', why: 'Rate limits return 429 with a retry-after header, not 404.' },
+        ]}
+      />
+
+      <Section id="production-checklist" emoji="✅">
+        Production best practices
+      </Section>
+      <p>Everything in this chapter, condensed into the checklist you’d want before your first LLM feature meets real users:</p>
+      <BestPractices
+        groups={[
+          {
+            label: 'Tokens & context',
+            icon: '🔢',
+            items: [
+              {
+                level: 'must',
+                title: 'Count tokens with the real tokeniser for the exact model',
+                detail: (
+                  <>
+                    Use the provider’s token-counting endpoint (<code>messages.count_tokens</code> on Claude), not tiktoken or “4 chars per token”. Re-baseline
+                    budgets whenever you change models — tokenisers change between generations.
+                  </>
+                ),
+              },
+              {
+                level: 'do',
+                title: 'Set your own context budget far below the window',
+                detail: 'A 1M window is a ceiling, not a target. Pick a budget (say 100–200K) and trim, compact or retrieve before you cross it — context rot starts long before the limit.',
+              },
+              {
+                level: 'avoid',
+                title: 'Pasting base64, pretty-printed JSON or huge logs into prompts',
+                detail: 'They shatter into tokens you pay for on every call. Send files as content blocks, minify tool results, and truncate logs to the useful tail.',
+              },
+            ],
+          },
+          {
+            label: 'Requests & responses',
+            icon: '🧱',
+            items: [
+              {
+                level: 'must',
+                title: 'Check stop_reason on every response',
+                detail: (
+                  <>
+                    <code>max_tokens</code> means truncated, <code>refusal</code> means declined, <code>tool_use</code> means “run my tool”. Treating every 200
+                    as a complete answer is the most common silent bug.
+                  </>
+                ),
+              },
+              {
+                level: 'do',
+                title: 'Use structured outputs whenever code reads the answer',
+                detail: 'Schema-constrained JSON (or strict tools) instead of “please reply in JSON”. Then validate business rules in code — valid shape isn’t correct content.',
+              },
+              {
+                level: 'do',
+                title: 'Stream user-facing and long responses',
+                detail: 'Streaming slashes perceived latency and avoids HTTP timeouts on large max_tokens. Handle mid-stream errors and never execute half-streamed tool calls.',
+              },
+              {
+                level: 'avoid',
+                title: 'Tests that expect exact strings',
+                detail: 'Outputs vary run to run even at “temperature 0”. Assert properties or grade with rubrics, and measure pass rates over many runs.',
+              },
+            ],
+          },
+          {
+            label: 'Reliability',
+            icon: '🧯',
+            items: [
+              {
+                level: 'must',
+                title: 'Retry 429/5xx with exponential backoff + jitter; never retry 4xx',
+                detail: 'The official SDKs do this for you (tune max_retries and timeout). Honour retry-after. A 400/401/404 is a bug or config error — fail fast and alert.',
+              },
+              {
+                level: 'must',
+                title: 'Make side-effecting operations idempotent',
+                detail: 'Retries and timeouts mean “did it run?” is often unknown. Idempotency keys stop a retried request from sending two emails or two refunds.',
+              },
+              {
+                level: 'do',
+                title: 'Have a degradation path',
+                detail: 'A fallback model, another region/provider, or a queue with a “we’ll get back to you” message. Decide it before the incident, not during.',
+              },
+              {
+                level: 'do',
+                title: 'Log request-id, model, tokens, latency and cost for every call',
+                detail: (
+                  <>
+                    That’s your debugging and billing trail. Ship it to your tracing stack — see <PostLink to="observability" />.
+                  </>
+                ),
+              },
+            ],
+          },
+          {
+            label: 'Cost',
+            icon: '💸',
+            items: [
+              {
+                level: 'must',
+                title: 'Turn on prompt caching for anything that re-sends a prefix',
+                detail: 'Agent loops and chats re-send history every call; cache reads cost 5–10% of input on Claude and don’t count toward input-token rate limits.',
+              },
+              {
+                level: 'do',
+                title: 'Enforce per-request and per-run budgets in code',
+                detail: 'Compute cost from usage on every response and stop (gracefully) when a run exceeds its budget. Alert on cost per user/tenant anomalies.',
+              },
+              {
+                level: 'do',
+                title: 'Route by difficulty; batch what can wait',
+                detail: (
+                  <>
+                    Small models (Haiku-class) for easy steps, flagships for hard reasoning; Batch APIs (~50% off) for offline jobs. Measure cost per{' '}
+                    <em>successful task</em>, not per call — see <PostLink to="optimization" />.
+                  </>
+                ),
+              },
+            ],
+          },
+          {
+            label: 'Models & versions',
+            icon: '🏷️',
+            items: [
+              {
+                level: 'must',
+                title: 'Pin exact model IDs in config and track deprecations',
+                detail: 'Retired models return 404. Anthropic gives ≥60 days’ notice for public models — put retirement dates in the calendar the day they’re announced.',
+              },
+              {
+                level: 'do',
+                title: 'Gate every model or SDK upgrade behind your eval suite',
+                detail: (
+                  <>
+                    New models change tokenisers, defaults and accepted parameters. Run evals, canary 5% of traffic, keep a one-flag rollback — see{' '}
+                    <PostLink to="evaluation" />.
+                  </>
+                ),
+              },
+              {
+                level: 'avoid',
+                title: 'Floating “latest” aliases in production',
+                detail: 'They upgrade silently. Use them in notebooks, never behind a customer-facing feature.',
+              },
+            ],
+          },
+          {
+            label: 'Security & data',
+            icon: '🔐',
+            items: [
+              {
+                level: 'must',
+                title: 'Keep API keys in a secret manager, one per environment',
+                detail: 'Never in code, notebooks or front-end bundles. Rotate on any suspicion; set workspace spend limits so a leaked key can’t burn your budget.',
+              },
+              {
+                level: 'do',
+                title: 'Send the minimum personal data, and know the retention terms',
+                detail: (
+                  <>
+                    Redact what the model doesn’t need. Check the provider’s data-retention options (e.g. zero-data-retention agreements) for regulated data —
+                    more in <PostLink to="security-and-guardrails" />.
+                  </>
+                ),
+              },
+              {
+                level: 'avoid',
+                title: 'Putting secrets or “hidden rules” in prompts',
+                detail: 'System prompts can be extracted. Anything the model can read, assume a user can eventually read too; enforce access control in code.',
+              },
+            ],
+          },
         ]}
       />
 
@@ -689,6 +1200,11 @@ console.log("tokens in/out:", response.usage.input_tokens, response.usage.output
           'Reasoning models think before answering (controlled by effort); structured outputs give you guaranteed JSON.',
           'Hallucinations come from plausible-text training + missing information; ground the model with context and tools.',
           'Output tokens cost ~5× input tokens; small models are ~40–80× cheaper than flagships. Route wisely.',
+          'Agent bills are dominated by re-sent input: compute cost from usage on every call, cache aggressively, and judge cost per successful task.',
+          'Count tokens with the provider’s counter for the exact model; non-English text, IDs, base64 and pretty JSON cost far more than you think.',
+          'Production calls fail: retry 429/5xx with backoff, never retry 4xx, check stop_reason, stream long replies, and make side effects idempotent.',
+          'Outputs are not deterministic even at temperature 0 — test properties over many runs, not exact strings.',
+          'Model IDs are dependencies that get retired (404): pin them in config, watch deprecations, and gate upgrades behind evals.',
         ]}
       />
 
@@ -715,6 +1231,20 @@ console.log("tokens in/out:", response.usage.input_tokens, response.usage.output
         </li>
         <li>
           <a href="https://openai.com/index/why-language-models-hallucinate/" target="_blank" rel="noreferrer">OpenAI — Why language models hallucinate (2025)</a>
+        </li>
+        <li>
+          <a href="https://platform.claude.com/docs/en/build-with-claude/streaming" target="_blank" rel="noreferrer">Anthropic — Streaming messages</a> ·{' '}
+          <a href="https://platform.claude.com/docs/en/api/errors" target="_blank" rel="noreferrer">API errors</a> ·{' '}
+          <a href="https://platform.claude.com/docs/en/api/rate-limits" target="_blank" rel="noreferrer">Rate limits (incl. cache-aware ITPM)</a>
+        </li>
+        <li>
+          <a href="https://platform.claude.com/docs/en/about-claude/model-deprecations" target="_blank" rel="noreferrer">Anthropic — Model deprecations &amp; lifecycle</a> ·{' '}
+          <a href="https://platform.claude.com/docs/en/build-with-claude/prompt-caching" target="_blank" rel="noreferrer">Prompt caching</a>
+        </li>
+        <li>
+          <a href="https://thinkingmachines.ai/blog/defeating-nondeterminism-in-llm-inference/" target="_blank" rel="noreferrer">
+            Thinking Machines Lab — Defeating nondeterminism in LLM inference (Sep 2025)
+          </a>
         </li>
         <li>
           <a href="https://www.youtube.com/watch?v=zjkBMFhNj_g" target="_blank" rel="noreferrer">Andrej Karpathy — Intro to Large Language Models (video)</a> and{' '}

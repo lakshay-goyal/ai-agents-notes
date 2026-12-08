@@ -1,6 +1,7 @@
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import {
   Badge,
+  BestPractices,
   Callout,
   CardGrid,
   ChartCard,
@@ -28,7 +29,7 @@ import {
   tooltipProps,
 } from '@/kit'
 import * as C from './code'
-import { BuildShipRunScene, ComposeStackScene, LayerCakeScene, RequestJourney, RolloutPlayer } from './scenes'
+import { BuildShipRunScene, ComposeStackScene, DefenceInDepth, LayerCakeScene, RequestJourney, RolloutPlayer } from './scenes'
 
 const loadData = [
   { users: '5', p50: 3.1, p95: 5.2 },
@@ -187,6 +188,87 @@ export default function Post() {
         will), or run <code>docker buildx build --platform linux/amd64 …</code>. Otherwise you’ll get <code>exec format error</code> on the server.
       </Callout>
 
+      <Section id="container-hardening" emoji="🛡️">
+        Hardening the image and the container
+      </Section>
+      <p>
+        The Dockerfile above is a good start. Now let’s ask the paranoid question: <em>what if someone gets code running inside this
+        container?</em> For an agent that reads web pages and runs tools, that is not far-fetched. A prompt injection that talks the model into
+        calling a shell tool is a real attack (see <PostLink to="security-and-guardrails" />). Hardening means making the container a boring,
+        empty, locked room where a break-in achieves almost nothing.
+      </p>
+      <Callout type="analogy" title="A hotel room, not a house">
+        A normal server is a house: tools in the garage, keys in the drawer, every door unlocked from inside. A hardened container is a hotel room.
+        It has only what a guest needs, the walls are bolted down (read-only), the minibar is locked (no capabilities), and the room has a
+        maximum occupancy (resource limits). A bad guest can make a mess, but they can’t knock through to the next room.
+      </Callout>
+      <h3>1. Pick (and pin) a smaller base image</h3>
+      <p>
+        Every package in your image is something an attacker could use and something a vulnerability scanner will flag. Fewer packages means
+        fewer CVEs and fewer weekend patch emergencies.
+      </p>
+      <CompareTable
+        columns={['Base image', 'Shell & apt?', 'Pros', 'Cons']}
+        highlightCol={0}
+        rows={[
+          [<code>python:3.13</code>, '✅ everything', 'Compilers included, nothing ever missing', 'Huge (~1 GB), hundreds of packages to patch'],
+          [<><code>python:3.13-slim</code> <Badge color="green">default</Badge></>, '✅', 'Small, glibc, works with every wheel', 'Still has a shell and apt'],
+          [<><code>…-slim@sha256:…</code> (pinned)</>, '✅', 'Reproducible: the exact same bytes every build', 'You must bump the digest (let Renovate do it)'],
+          ['Distroless / hardened (Docker Hardened Images, Chainguard, gcr.io/distroless)', '❌ none', 'Minimal CVEs, non-root by default, signed SBOMs', 'No shell to debug with; use a -dev variant to build'],
+          [<code>python:3.13-alpine</code>, '✅ (ash)', 'Tiny', 'musl libc: many wheels must compile from source; subtle bugs'],
+        ]}
+        caption="For most agents: slim, pinned by digest, rebuilt weekly. Move to a hardened/distroless image when you have a security review or compliance to pass."
+      />
+      <CodeTabs
+        tabs={[
+          { label: 'pin by digest', lang: 'docker', title: 'Dockerfile (runtime stage)', code: C.pinnedDockerfile },
+          { label: 'hardened / distroless', lang: 'docker', title: 'Dockerfile', code: C.dhiDockerfile },
+        ]}
+      />
+      <Callout type="info" title="Tags move, digests don’t">
+        <code>python:3.13-slim</code> is a <em>label</em> that gets moved to a new image whenever Debian or Python ships a patch. A{' '}
+        <Term tip="An image digest (sha256:…) is the content hash of one exact image. Pulling by digest always returns the same bytes, unlike a tag, which can be re-pointed.">digest</Term>{' '}
+        is a fingerprint of one exact image. Pinning by digest means “the image I tested is the image I ship”. You still want patches, so let a
+        bot (<a href="https://docs.renovatebot.com/docker/">Renovate</a> or Dependabot) open a PR with the new digest. Then CI and your evals run
+        before it reaches users.
+      </Callout>
+
+      <h3>2. Lock the container at runtime</h3>
+      <p>
+        The Dockerfile controls what’s <em>in</em> the box. Compose controls what the running box is <em>allowed to do</em>. Keep these
+        settings in a production override file, so local development stays easy:
+      </p>
+      <CodeBlock code={C.composeHardened} lang="yaml" title="compose.prod.yaml" highlight={[4, 6, 7, 12, 34]} />
+      <CompareTable
+        columns={['Setting', 'What it stops', 'Gotcha']}
+        rows={[
+          [<code>read_only: true</code>, 'Malware writing files, tampering with your code', 'Libraries that write to disk need a tmpfs (e.g. /tmp) or a volume'],
+          [<code>cap_drop: [ALL]</code>, 'Raw sockets, changing file owners, binding to ports < 1024…', 'Proxies binding :80/:443 need NET_BIND_SERVICE added back'],
+          [<code>no-new-privileges</code>, 'setuid tricks to become root inside the container', 'Almost none'],
+          [<code>deploy.resources.limits</code>, 'One leaky process eating all RAM and killing Postgres', 'Set memory high enough for peak load, or the app gets OOM-killed'],
+          [<code>pids_limit</code>, 'Fork bombs and runaway subprocess tools', 'Count your uvicorn workers + threads'],
+          [<><code>internal: true</code> network</>, 'A compromised container phoning home from the DB network', 'Services on it get no internet at all (that’s the point)'],
+        ]}
+      />
+      <Callout type="warn" title="Agents fetch URLs. Mind the inside of your network.">
+        <p>
+          If your agent has a “fetch this URL” tool, a malicious page can ask it to fetch <code>http://db:5432</code>,{' '}
+          <code>http://redis:6379</code> or another internal address. That’s{' '}
+          <Term tip="Server-Side Request Forgery: tricking a server into making HTTP requests on the attacker's behalf, usually to internal services the attacker can't reach directly.">SSRF</Term>.
+          Validate URLs in the tool (block private IP ranges after DNS resolution), or run fetches from a separate container on its own network
+          with no route to <code>backend</code>.
+        </p>
+      </Callout>
+
+      <h3>3. Scan what you ship</h3>
+      <p>
+        Add a vulnerability scan to CI so a new critical CVE in your base image fails the build, not your weekend. We wire{' '}
+        <a href="https://trivy.dev/">Trivy</a> into the deploy workflow below. We also attach an{' '}
+        <Term tip="Software Bill of Materials: a machine-readable list of every package and version inside an artifact, so you can answer 'are we affected by CVE-X?' in seconds.">SBOM</Term>{' '}
+        and build provenance to each image, so later you can answer “which of our images contain the vulnerable library?” in seconds. Docker
+        Scout and Grype are fine alternatives.
+      </p>
+
       <Section id="compose" emoji="🎼">
         docker compose: the whole stack in one file
       </Section>
@@ -249,6 +331,24 @@ export default function Post() {
         ]}
       />
       <CodeBlock code={C.envExample} lang="ini" title=".env.example (commit this one)" caption="Commit a template with fake values so teammates know which variables exist; .gitignore the real .env." />
+      <h3>🔐 Levelling up: secret files and encrypted secrets</h3>
+      <p>
+        A <code>.env</code> file is fine for one server and one person. As the team grows, you hit three problems. Env vars leak (into{' '}
+        <code>docker inspect</code>, crash reports and debug endpoints). The plain-text file is hard to back up safely. And nobody knows who
+        changed what. Three steps up, from smallest change to biggest:
+      </p>
+      <CodeTabs
+        tabs={[
+          { label: 'Compose secrets (files)', lang: 'yaml', title: 'compose.yaml', code: C.composeSecrets },
+          { label: 'SOPS + age (encrypted in git)', lang: 'bash', code: C.sopsSecrets },
+          { label: 'Secrets manager', lang: 'bash', code: C.opSecrets },
+        ]}
+      />
+      <Callout type="tip" title="Plan for rotation on day one">
+        Every secret will leak or expire eventually. Write down how to rotate each one (LLM key, DB password, deploy key, GHCR token) and
+        practise once. If rotating the Anthropic key means “edit one secret, <code>docker compose up -d</code>”, a leak is a 5-minute fix instead
+        of a crisis.
+      </Callout>
       <Callout type="pro">
         Give the production agent its <strong>own</strong> API key with a spending limit set in the provider console. If it leaks, or a bug loops
         forever, you’ll see it and lose $50, not $5,000. Different keys for dev, staging and prod also make the usage dashboards readable.
@@ -385,6 +485,48 @@ export default function Post() {
         </Step>
       </Steps>
 
+      <Section id="defence-in-depth" emoji="🏰">
+        Defence in depth: hardening the box
+      </Section>
+      <p>
+        The steps above are the minimum. Give a fresh VPS an hour on the public internet and its SSH log fills with login attempts from all over
+        the world. None of this is personal. Bots scan the whole IPv4 space continuously, looking for open databases, default passwords and
+        unpatched software. The strategy is <strong>defence in depth</strong>: several independent locks, so one mistake (a stray{' '}
+        <code>ports:</code> line, a forgotten patch) is not a breach.
+      </p>
+      <DefenceInDepth />
+      <p>Here is the config for the locks we haven’t fully set up yet:</p>
+      <CodeTabs
+        tabs={[
+          { label: 'fail2ban', lang: 'ini', title: '/etc/fail2ban/jail.local', code: C.fail2banJail },
+          { label: 'auto-updates', lang: 'text', title: '/etc/apt/apt.conf.d/52unattended-upgrades-local', code: C.unattendedConf },
+          { label: 'Docker defaults', lang: 'bash', title: 'daemon.json', code: C.daemonJson },
+          { label: 'DOCKER-USER rules', lang: 'bash', code: C.dockerUserRules },
+          { label: 'swap file', lang: 'bash', code: C.swapfile },
+        ]}
+      />
+      <CompareTable
+        columns={['Threat', 'What stops it', 'Layer']}
+        rows={[
+          ['SSH password brute force', 'Keys only + PermitRootLogin no + fail2ban', '② host'],
+          ['“I accidentally published Postgres”', 'No ports on db + localhost default binding + DOCKER-USER + Hostinger firewall', '①②⑤'],
+          ['Known CVE in OpenSSL / the kernel', 'unattended-upgrades nightly + weekly image rebuilds', '② ④'],
+          ['A script hammering /chat to drain your LLM budget', 'Auth + rate limit at the proxy + provider spend cap', '③'],
+          ['Prompt injection → code execution in the agent', 'Non-root, read-only, no caps, limits, internal network, no secrets in env', '④⑤'],
+          ['Ransomware / a wiped disk / “oops, docker compose down -v”', 'Encrypted off-site backups + restore drills', '⑥'],
+        ]}
+      />
+      <Callout type="pro" title="Optional: take SSH off the internet entirely">
+        Put the VPS on a private mesh VPN like <a href="https://tailscale.com/kb/1193/tailscale-ssh">Tailscale</a> (or WireGuard), then remove the
+        port 22 rule from both firewalls. SSH is now reachable only from your own devices, and the brute-force noise drops to zero. Keep
+        hPanel’s browser terminal as your break-glass way in.
+      </Callout>
+      <Callout type="warn" title="Don’t forget Docker itself">
+        <code>unattended-upgrades</code> only installs Ubuntu’s security updates by default. Docker comes from Docker’s own apt repository, so
+        update it deliberately (<code>sudo apt update && sudo apt install --only-upgrade docker-ce docker-ce-cli containerd.io</code>) in a quiet
+        window. With <code>live-restore</code> on, your containers keep running while the daemon restarts.
+      </Callout>
+
       <Section id="https" emoji="🔒">
         Domain, HTTPS and the reverse proxy
       </Section>
@@ -436,10 +578,10 @@ export default function Post() {
               <>
                 <p>
                   <a href="https://nginx.org/en/docs/http/ngx_http_proxy_module.html">nginx</a> is everywhere, so it’s worth knowing. Install it on the
-                  host and proxy to <code>127.0.0.1:8000</code>. The streaming-specific lines are highlighted. Without them, users stare at a
-                  spinner and then get the whole answer in one lump.
+                  host and proxy to <code>127.0.0.1:8000</code>. The streaming, WebSocket and rate-limit lines are highlighted. Without the
+                  streaming ones, users stare at a spinner and then get the whole answer in one lump.
                 </p>
-                <CodeBlock code={C.nginxConf} lang="nginx" title="/etc/nginx/sites-available/agent.conf" highlight={[22, 23, 24, 25, 26, 27]} />
+                <CodeBlock code={C.nginxConf} lang="nginx" title="/etc/nginx/sites-available/agent.conf" highlight={[4, 8, 27, 28, 35, 37, 38, 44]} />
                 <CodeBlock code={C.nginxCmds} lang="bash" />
               </>
             ),
@@ -451,6 +593,32 @@ export default function Post() {
         silent for longer than that, and the user gets a <code>504 Gateway Timeout</code> mid-thought. Raise the timeout. Also send an SSE comment
         line (<code>: ping</code>) every ~15 s from your app as a heartbeat, so no proxy, load balancer or corporate firewall decides the
         connection is dead.
+      </Callout>
+
+      <h3>3. Streaming through every hop: the cheat sheet</h3>
+      <p>
+        SSE and WebSockets break in the same three ways at every hop: something <strong>buffers</strong>, something <strong>times out</strong>{' '}
+        an idle connection, or something <strong>drops the upgrade</strong> headers. Here is what to set where:
+      </p>
+      <CompareTable
+        columns={['Hop', 'Buffering', 'Idle timeout', 'WebSockets']}
+        rows={[
+          ['Your app (FastAPI)', <>Send <code>X-Accel-Buffering: no</code>, <code>Cache-Control: no-cache</code></>, <>Heartbeat <code>: ping</code> every ~15 s</>, 'uvicorn supports WS out of the box'],
+          ['Caddy', 'Flushes text/event-stream immediately (or flush_interval -1)', 'No proxy read timeout by default', 'Proxied automatically'],
+          ['nginx', <><code>proxy_buffering off</code>, <code>gzip off</code></>, <><code>proxy_read_timeout</code> (default 60 s)</>, <><code>proxy_http_version 1.1</code> + Upgrade/Connection headers</>],
+          ['Cloudflare (if proxied)', 'Streams text/event-stream; don’t enable features that rewrite the body', 'Returns 524 if the origin sends nothing for ~100 s (plan-dependent)', 'Supported; long-lived connections can be reset on Cloudflare deploys'],
+          ['Browser / client', <><code>EventSource</code> or <code>fetch</code> + reader</>, 'Reconnect with Last-Event-ID', 'Write your own reconnect + backoff'],
+        ]}
+        caption="Most ‘streaming doesn’t work in prod’ bugs are one cell of this table. The deeper protocol choice (SSE vs WebSockets, resumable streams) is in the production architecture chapter."
+      />
+      <Callout type="danger" title="A public /chat endpoint is a public credit card">
+        <p>
+          The moment <code>https://agent.example.com/chat</code> is live, anyone can call it, and every call spends <em>your</em> LLM tokens.
+          Before you share the URL: require auth (a session cookie, an API key or your identity provider), rate-limit per user and per IP at the
+          proxy (the <code>limit_req</code> lines above; Caddy needs the <code>caddy-ratelimit</code> plugin or Cloudflare rules in front), cap{' '}
+          <code>max_tokens</code> and steps per request in the app, and set a spend limit on the provider key. See{' '}
+          <PostLink to="optimization" /> for per-user budgets.
+        </p>
       </Callout>
 
       <Section id="operate" emoji="🩺">
@@ -470,15 +638,87 @@ export default function Post() {
         Docker logs are fine for “what just happened?”. For “why did the agent pick that tool last Tuesday?” you need traces. Send them to Langfuse,
         Phoenix or any OpenTelemetry backend, as covered in <PostLink to="observability" />.
       </p>
+      <h3>❤️ Health checks: what Docker does (and doesn’t do) with them</h3>
+      <p>
+        We have two endpoints: <code>/health</code> (<Term tip="Liveness: is the process alive and not deadlocked? If not, restart it. Must be cheap and must not depend on other services.">liveness</Term>)
+        and <code>/ready</code> (<Term tip="Readiness: can this instance serve real traffic right now (DB, Redis, config all OK)? If not, stop sending it traffic, but don't necessarily restart it.">readiness</Term>).
+        Kubernetes uses them separately. Plain Docker has a single <code>HEALTHCHECK</code>, and here’s the surprise:{' '}
+        <strong>Docker on its own never restarts an “unhealthy” container.</strong> <code>restart: unless-stopped</code> only reacts to the
+        process <em>exiting</em>. The health status is information for you, for <code>depends_on</code>, and for rollout tools.
+      </p>
+      <ul>
+        <li>
+          Point <code>HEALTHCHECK</code> at <code>/health</code> (cheap, no dependencies). If it checked the DB, a 10-second Postgres blip would
+          mark every app container unhealthy at once.
+        </li>
+        <li>
+          Use <code>/ready</code> for deploy gates and smoke tests. A new version should only get traffic when it can actually reach its
+          dependencies.
+        </li>
+        <li>
+          If a hung-but-alive process is a real risk, make the app exit on fatal errors (so the restart policy kicks in). Or run a small
+          “autoheal” container that restarts anything labelled unhealthy. Your uptime monitor should alert you either way.
+        </li>
+        <li>
+          Give the <strong>worker</strong> a long <code>stop_grace_period</code> so a deploy lets the current job finish. Agent runs longer
+          than that must be resumable (checkpoints or durable execution, see <PostLink to="production-architecture" />).
+        </li>
+      </ul>
+
+      <h3>🚨 Monitoring and alerts: find out before your users do</h3>
+      <p>
+        On a single VPS, three failure modes cause most outages: the <strong>disk fills up</strong> (logs, images, dumps), <strong>memory runs
+        out</strong> (OOM killer picks Postgres), or the <strong>site goes down</strong> and nobody notices until a user emails you. One cheap
+        monitor for each covers you:
+      </p>
+      <CompareTable
+        columns={['What to watch', 'Tool (free tiers / self-host)', 'Alert when…']}
+        rows={[
+          ['Is the site up? (from outside!)', 'UptimeRobot, Better Stack, or Uptime Kuma on a different machine', '/ready fails twice in a row; TLS cert expires in < 14 days'],
+          ['Did the cron jobs run?', <a href="https://healthchecks.io/">healthchecks.io</a>, <>Nightly backup didn’t ping (a <Term tip="A dead-man's switch alerts when an expected signal does NOT arrive, e.g. a backup job that silently stopped running.">dead-man’s switch</Term>)</>],
+          ['Disk, RAM, CPU, per-container stats', 'Beszel or Netdata (light), or node-exporter + cAdvisor → Prometheus/Grafana', 'Disk > 80%, memory > 90% for 5 min, container restarting in a loop'],
+          ['Logs', <>Dozzle (live viewer), or ship to Loki / Better Stack / Grafana Cloud</>, 'Error rate spike, repeated 429s from the LLM provider'],
+          ['Agent quality & cost', <>Langfuse / Phoenix traces (<PostLink to="observability" />)</>, 'Cost per conversation or p95 latency jumps after a deploy'],
+          ['LLM spend', 'Provider console spend limits + usage alerts', '50% / 80% of the monthly budget'],
+        ]}
+        caption="Rule of thumb: the uptime monitor must NOT run on the box it monitors. If the VPS dies, it dies too, and you get no alert."
+      />
+
       <h3>💾 Backups (the 3-2-1 rule)</h3>
       <p>
-        Keep <strong>3</strong> copies, on <strong>2</strong> kinds of storage, with <strong>1</strong> off-site. Hostinger’s weekly VM backups are
-        one copy. A nightly <code>pg_dump</code> is the second. Pushing those dumps to object storage is the third. Snapshots are for{' '}
-        <em>“I’m about to do something risky”</em>, not long-term storage.
+        Keep <strong>3</strong> copies, on <strong>2</strong> kinds of storage, with <strong>1</strong> off-site. Hostinger’s automatic weekly VM
+        backups are one copy. A nightly <code>pg_dump</code> is the second. An encrypted copy in object storage at a <em>different</em> company
+        is the third. Snapshots are for <em>“I’m about to do something risky”</em>. Hostinger keeps only one, and only briefly, so they’re not
+        long-term storage.
       </p>
-      <CodeBlock code={C.backupScript} lang="bash" title="backup.sh" />
-      <CodeBlock code={C.cronLine} lang="bash" />
-      <Callout type="pro">A backup you have never restored is a hope, not a backup. Restore into a throwaway container once a month.</Callout>
+      <p>
+        Two numbers decide how much backup you need.{' '}
+        <Term tip="Recovery Point Objective: how much data you can afford to lose, measured in time. Nightly backups = up to 24 h of lost conversations.">RPO</Term>{' '}
+        is how much data you can afford to lose. <Term tip="Recovery Time Objective: how long you can afford to be down while restoring.">RTO</Term> is
+        how long you can afford to be down. Nightly dumps give an RPO of up to 24 hours. If losing a day of conversations is unacceptable, use
+        a managed Postgres with point-in-time recovery instead of running your own.
+      </p>
+      <CompareTable
+        columns={['What', 'Why it matters', 'How']}
+        rows={[
+          ['Postgres', 'Conversations, users, memories, run history', 'pg_dump nightly → restic → off-site'],
+          [<><code>.env</code> / secrets</>, 'Without them the backup can’t start', 'Encrypted in the restic repo (or SOPS file in git)'],
+          [<><code>caddy_data</code> volume</>, 'TLS certs and account keys (avoid Let’s Encrypt rate limits on rebuild)', 'Include the volume directory'],
+          ['Uploaded files / RAG source docs', 'Users’ data; the vector index can be rebuilt from them', 'Object storage, or include the volume'],
+          ['compose.yaml, Caddyfile, scripts', 'How to rebuild the box', 'Git (and in the backup for convenience)'],
+          ['Redis', 'Usually only a queue and cache', 'Optional: AOF is on, but treat it as rebuildable'],
+        ]}
+      />
+      <Tabs
+        tabs={[
+          { label: 'backup.sh', content: <><CodeBlock code={C.backupScript} lang="bash" title="backup.sh" /><CodeBlock code={C.cronLine} lang="bash" /></> },
+          { label: 'restore-drill.sh', content: <CodeBlock code={C.restoreDrill} lang="bash" title="restore-drill.sh" /> },
+        ]}
+      />
+      <Callout type="pro">
+        A backup you have never restored is a hope, not a backup. Run the restore drill monthly, from the <em>off-site</em> copy, and time it.
+        That time is your real RTO. Once a year, go further: rebuild the whole server from a blank VPS using only git and the backups.
+      </Callout>
 
       <h3>🔄 Updates without (much) downtime</h3>
       <p>
@@ -496,6 +736,27 @@ export default function Post() {
         For <code>docker rollout</code>, remove the <code>ports:</code> line from the api service, since two containers can’t both bind host port
         8000. Let Caddy (in compose) reach it as <code>api:8000</code> instead. Caddy retries the other healthy container during the swap.
       </Callout>
+      <p>
+        Wrap that in a script that <strong>checks the live site and rolls back by itself</strong> if the new version isn’t ready. This is the
+        single-VPS version of what big platforms call a health-gated rollout:
+      </p>
+      <CodeBlock code={C.blueGreen} lang="bash" title="deploy.sh <git-sha>" />
+      <CompareTable
+        columns={['Approach', 'Downtime', 'Effort', 'Good for']}
+        highlightCol={0}
+        rows={[
+          [<><code>compose up -d</code> (recreate)</>, 'A few seconds', '⭐', 'Side projects, internal tools'],
+          [<>docker-rollout + health gate <Badge color="green">this chapter</Badge></>, '~0', '⭐⭐', 'One VPS, real users'],
+          ['Blue/green: two compose projects, flip the proxy upstream', '0, instant rollback', '⭐⭐⭐', 'When you want to test “green” before switching'],
+          [<><a href="https://kamal-deploy.org/">Kamal</a> (kamal-proxy)</>, '0', '⭐⭐', 'Several VPSes, deploys from your laptop or CI'],
+          ['Coolify / Dokploy (Hostinger has templates)', '~0', '⭐ (a UI)', 'A self-hosted “Heroku” on your VPS'],
+        ]}
+      />
+      <Callout type="warn" title="Migrations are the hard part of zero downtime">
+        For a moment, old and new code run side by side against the <em>same</em> database. So schema changes must be backwards-compatible:
+        add a column first, deploy code that uses it, and drop the old column in a <em>later</em> release (“expand, then contract”). Run
+        migrations as a separate step before the rollout, never inside the app’s startup in every replica.
+      </Callout>
 
       <Section id="cicd" emoji="🤖">
         CI/CD: deploy on every push with GitHub Actions
@@ -509,12 +770,28 @@ export default function Post() {
         stages={[
           { icon: '🧪', title: 'Test', desc: 'pytest', color: 'blue', detail: 'Unit tests for tools, prompt templates and parsing.' },
           { icon: '📏', title: 'Offline evals', desc: 'smoke suite ≥ 0.85', color: 'pink', detail: 'A small golden set (20–50 cases) graded automatically. If quality drops, the deploy stops here. See the Evaluation chapter.' },
-          { icon: '📦', title: 'Build & push', desc: 'ghcr.io/…:sha-abc', color: 'violet', detail: 'Image tagged with the git SHA, so every deploy is traceable and rollback is just an older tag.' },
+          { icon: '📦', title: 'Build & push', desc: 'ghcr.io/…:sha-abc', color: 'violet', detail: 'Image tagged with the git SHA, scanned with Trivy, SBOM + provenance attached. Every deploy is traceable and rollback is just an older tag.' },
           { icon: '🚚', title: 'SSH deploy', desc: 'compose pull + up', color: 'orange', detail: 'GitHub logs into the VPS as deploy (key stored as a secret), pulls the new tag and recreates api + worker.' },
           { icon: '✅', title: 'Smoke test', desc: 'curl /health', color: 'green', detail: 'The job fails (and you get an email) if the live site isn’t healthy within ~60 s.' },
         ]}
       />
       <CodeBlock code={C.ghaWorkflow} lang="yaml" title=".github/workflows/deploy.yml" />
+      <Callout type="tip" title="Three small supply-chain habits">
+        <ul>
+          <li>
+            <strong>Scan and attest every image.</strong> The build step attaches an SBOM and provenance (<code>sbom: true</code>,{' '}
+            <code>provenance: mode=max</code>), and the Trivy step fails the build on fixable HIGH/CRITICAL vulnerabilities.
+          </li>
+          <li>
+            <strong>Pin third-party actions to a commit SHA</strong> (<code>uses: appleboy/ssh-action@&lt;40-char-sha&gt;</code>), not a tag. Tags
+            can be moved, and compromised actions have leaked CI secrets before. Renovate/Dependabot keep the SHAs fresh.
+          </li>
+          <li>
+            <strong>Deploy the SHA, not <code>latest</code>.</strong> The server runs <code>sha-…</code> tags, so you always know exactly which
+            commit is live, and rollback is “deploy the previous SHA”.
+          </li>
+        </ul>
+      </Callout>
       <p>Secrets to add in GitHub → Settings → Secrets and variables → Actions:</p>
       <ul>
         <li>
@@ -652,16 +929,81 @@ export default function Post() {
         </Step>
       </Steps>
 
+      <Section id="production-checklist" emoji="✅">
+        Production best practices
+      </Section>
+      <p>
+        Everything in this chapter, as one list to walk through before (and every few months after) you put real users on the box. The
+        architecture-level items (queues, durable runs, LLM gateways) live in <PostLink to="production-architecture" />.
+      </p>
+      <BestPractices
+        groups={[
+          {
+            label: 'Image & supply chain',
+            icon: '📦',
+            items: [
+              { level: 'must', title: 'Multi-stage, slim, non-root image', detail: <>Build tools stay in the builder stage; the runtime runs as an unprivileged <code>USER</code>. A break-in lands as nobody, in a box with nothing useful in it.</> },
+              { level: 'do', title: 'Pin base images by digest and let a bot bump them', detail: <>Use <code>FROM python:3.13-slim@sha256:…</code> so builds are reproducible. Renovate/Dependabot open PRs for new digests, so patches go through CI and evals.</> },
+              { level: 'do', title: 'Scan every image and attach an SBOM + provenance', detail: <>Trivy (or Docker Scout/Grype) in CI fails on fixable HIGH/CRITICAL CVEs. Rebuild weekly even without code changes to pick up base-image patches.</> },
+              { level: 'avoid', title: 'Deploying :latest', detail: <>Tag images with the git SHA and deploy that tag. “Which version is live?” and “roll back” both become one-liners.</> },
+            ],
+          },
+          {
+            label: 'Secrets',
+            icon: '🔑',
+            items: [
+              { level: 'must', title: 'No secrets in images, Dockerfiles or git', detail: <>Inject at runtime: a <code>chmod 600</code> <code>.env</code>, Compose secret files, SOPS-encrypted files or a secrets manager. <code>.dockerignore</code> excludes <code>.env*</code>.</> },
+              { level: 'must', title: 'A dedicated, spend-capped LLM key per environment', detail: <>Separate dev/staging/prod keys with provider spend limits, so a leak or a runaway loop costs $50, not $5,000. See <PostLink to="optimization" />.</> },
+              { level: 'do', title: 'Document and rehearse rotation for every secret', detail: 'LLM key, DB password, CI deploy key, registry token. If rotation is a 5-minute runbook, a leak is a non-event.' },
+            ],
+          },
+          {
+            label: 'Host & network',
+            icon: '🏰',
+            items: [
+              { level: 'must', title: 'Key-only SSH, no root login, fail2ban', detail: <>Disable password auth and root login in <code>sshd_config.d</code>. fail2ban bans brute-forcers; Tailscale/WireGuard can take SSH off the internet entirely.</> },
+              { level: 'must', title: 'Two firewalls, and respect the Docker/ufw gotcha', detail: 'Hostinger’s network firewall (outside the VM) plus ufw. Published Docker ports bypass ufw, so never publish db/redis, bind app ports to 127.0.0.1, and add DOCKER-USER rules.' },
+              { level: 'must', title: 'Automatic security updates with scheduled reboots', detail: <><code>unattended-upgrades</code> with <code>Automatic-Reboot</code> at a quiet hour; restart policies bring the stack back. Upgrade Docker itself deliberately.</> },
+              { level: 'do', title: 'Put databases on an internal network', detail: <>A Compose network with <code>internal: true</code> gives Postgres and Redis no route to the internet, and stops a compromised container from reaching them via a URL-fetching tool (SSRF).</> },
+            ],
+          },
+          {
+            label: 'Runtime & proxy',
+            icon: '⚙️',
+            items: [
+              { level: 'must', title: 'Memory/CPU/PID limits on every container', detail: 'Otherwise one leaky agent process triggers the OOM killer, which may pick Postgres. Add a small swap file as a cushion.' },
+              { level: 'do', title: 'Read-only root filesystem, cap_drop ALL, no-new-privileges', detail: 'Cheap settings in a compose.prod.yaml override that turn a code-execution bug into a much smaller incident.' },
+              { level: 'must', title: 'Configure the proxy for streaming', detail: <>nginx: <code>proxy_buffering off</code>, <code>gzip off</code>, long <code>proxy_read_timeout</code>, HTTP/1.1 + Upgrade headers for WebSockets. The app sends <code>: ping</code> heartbeats. See <PostLink to="production-architecture" />.</> },
+              { level: 'must', title: 'Authenticate and rate-limit the agent endpoint', detail: <>An open <code>/chat</code> spends your money for strangers. Auth first, then per-IP/per-user <code>limit_req</code> at the proxy, then per-user budgets in the app (<PostLink to="security-and-guardrails" />).</> },
+              { level: 'do', title: 'Rotate logs at the daemon level', detail: <>Set <code>"log-driver": "local"</code> with size limits in <code>daemon.json</code>, so every container (even ones you forget) is covered. Ship logs and traces off-box.</> },
+            ],
+          },
+          {
+            label: 'Deploys, backups & monitoring',
+            icon: '🚦',
+            items: [
+              { level: 'do', title: 'Health-gated deploys with automatic rollback', detail: <>docker-rollout (or Kamal) plus a <code>/ready</code> smoke test through the real proxy; on failure, redeploy the previous SHA automatically.</> },
+              { level: 'do', title: 'Expand-then-contract database migrations', detail: 'Old and new code share the database during a rollout, so make schema changes backwards-compatible and run migrations as their own step.' },
+              { level: 'must', title: 'Encrypted, off-site, monitored backups', detail: <>Nightly <code>pg_dump</code> → restic → B2/S3/R2, including secrets and <code>caddy_data</code>. A healthchecks.io ping alerts you when the job silently stops.</> },
+              { level: 'must', title: 'Restore drills on a calendar', detail: 'Monthly restore from the off-site copy into a throwaway container; time it (your real RTO). Yearly: rebuild the whole box from git + backups.' },
+              { level: 'must', title: 'External uptime + disk/memory alerts', detail: <>Monitor <code>/ready</code> and certificate expiry from <em>another</em> machine; alert on disk &gt; 80% and memory pressure. Pair with traces from <PostLink to="observability" />.</> },
+              { level: 'avoid', title: 'Treating a Hostinger snapshot as a backup', detail: 'Only one snapshot exists at a time and it’s kept briefly, on the same provider. It’s an undo button before risky changes, not disaster recovery.' },
+            ],
+          },
+        ]}
+      />
+
       <KeyTakeaways
         items={[
           'Image = frozen recipe, container = running copy, registry = warehouse, volume = data that survives. Build once, run anywhere.',
-          'Production Dockerfile: slim base, multi-stage with uv, deps layer before code, non-root USER, HEALTHCHECK, .dockerignore that excludes .env.',
-          'compose.yaml runs api + worker + Postgres + Redis with restart: unless-stopped, healthcheck-gated depends_on, log rotation and named volumes.',
-          'Secrets are injected at runtime (.env on the server, CI secrets, or a secrets manager), never baked into images or git.',
-          'Harden the VPS: SSH keys only, non-root user, ufw + Hostinger network firewall. Remember that Docker-published ports bypass ufw.',
-          'A reverse proxy (Caddy = automatic HTTPS; nginx + certbot = classic) fronts the app. For SSE, turn off buffering and raise timeouts.',
-          'GitHub Actions: test → offline evals → build/push a SHA-tagged image → SSH deploy → smoke test. Rollback = deploy the previous tag.',
-          'Verify live: curl smoke tests, a k6 load test to find the knee, and your eval suite against the real URL.',
+          'Production Dockerfile: slim base pinned by digest, multi-stage with uv, deps layer before code, non-root USER, HEALTHCHECK, scanned in CI with an SBOM attached.',
+          'compose.yaml runs api + worker + Postgres + Redis with restart policies, healthcheck-gated depends_on and log rotation; a compose.prod.yaml adds read-only filesystems, dropped capabilities, resource limits and an internal network for data.',
+          'Secrets are injected at runtime (.env, Compose secret files, SOPS, or a secrets manager), never baked into images or git, and every one has a rotation runbook.',
+          'Defence in depth: Hostinger firewall + ufw + DOCKER-USER (Docker-published ports bypass ufw), key-only SSH, fail2ban, unattended-upgrades, and an auth’d, rate-limited /chat.',
+          'For SSE/WebSockets every hop matters: no buffering, long idle timeouts, heartbeats, and Upgrade headers for WebSockets.',
+          'Docker never restarts “unhealthy” containers by itself. Use /health for liveness, /ready for deploy gates, and an external uptime monitor that alerts you.',
+          'Backups are only real if they are off-site, encrypted, monitored and restored on a schedule. Snapshots are an undo button, not a backup.',
+          'GitHub Actions: test → evals → build/scan/push a SHA-tagged image → health-gated deploy with automatic rollback → smoke test.',
         ]}
       />
 
@@ -679,6 +1021,14 @@ export default function Post() {
         <li><a href="https://nginx.org/en/docs/http/ngx_http_proxy_module.html">nginx proxy module</a> · <a href="https://certbot.eff.org/instructions">Certbot instructions</a></li>
         <li><a href="https://github.com/wowu/docker-rollout">docker-rollout</a> (zero-downtime compose updates)</li>
         <li><a href="https://grafana.com/docs/k6/latest/">k6 docs</a> · <a href="https://github.com/hatoo/oha">oha</a></li>
+        <li><a href="https://docs.docker.com/engine/network/port-publishing/">Docker: port publishing & default bind address</a> · <a href="https://docs.docker.com/engine/network/firewall-iptables/">DOCKER-USER chain</a> · <a href="https://github.com/chaifeng/ufw-docker">ufw-docker</a></li>
+        <li><a href="https://docs.docker.com/engine/containers/resource_constraints/">Docker: resource constraints</a> · <a href="https://docs.docker.com/compose/how-tos/use-secrets/">Compose secrets</a> · <a href="https://docs.docker.com/engine/logging/drivers/local/">local logging driver</a> · <a href="https://docs.docker.com/engine/daemon/live-restore/">live-restore</a></li>
+        <li><a href="https://docs.docker.com/dhi/">Docker Hardened Images</a> · <a href="https://github.com/GoogleContainerTools/distroless">distroless</a> · <a href="https://trivy.dev/">Trivy</a> · <a href="https://docs.docker.com/build/metadata/attestations/">Build attestations (SBOM & provenance)</a></li>
+        <li><a href="https://cheatsheetseries.owasp.org/cheatsheets/Docker_Security_Cheat_Sheet.html">OWASP Docker Security Cheat Sheet</a> · <a href="https://www.cisecurity.org/benchmark/docker">CIS Docker Benchmark</a></li>
+        <li><a href="https://getsops.io/">SOPS</a> + <a href="https://github.com/FiloSottile/age">age</a> · <a href="https://developer.1password.com/docs/cli/secrets-environment-variables/">1Password CLI: op run</a></li>
+        <li><a href="https://restic.readthedocs.io/">restic docs</a> · <a href="https://healthchecks.io/docs/">healthchecks.io docs</a> · <a href="https://www.hostinger.com/support/1583232-how-to-back-up-or-restore-a-vps-server/">Hostinger: back up or restore a VPS</a></li>
+        <li><a href="https://github.com/fail2ban/fail2ban">fail2ban</a> · <a href="https://help.ubuntu.com/community/AutomaticSecurityUpdates">Ubuntu: automatic security updates</a> · <a href="https://tailscale.com/kb/1193/tailscale-ssh">Tailscale SSH</a></li>
+        <li><a href="https://nginx.org/en/docs/http/websocket.html">nginx: WebSocket proxying</a> · <a href="https://nginx.org/en/docs/http/ngx_http_limit_req_module.html">nginx limit_req</a> · <a href="https://kamal-deploy.org/">Kamal</a></li>
         <li><a href="https://docs.github.com/en/actions/use-cases-and-examples/publishing-packages/publishing-docker-images">GitHub: Publishing Docker images</a></li>
       </ul>
 

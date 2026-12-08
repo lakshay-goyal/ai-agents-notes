@@ -1,4 +1,4 @@
-import { CartesianGrid, Legend, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { Bar, BarChart, CartesianGrid, Cell, LabelList, Legend, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { ChartCard, INK, SERIES, axisProps, gridProps, legendProps, tooltipProps } from '@/kit'
 
 /* -------------------------------------------------------------------------- */
@@ -73,6 +73,80 @@ export function RewardHackingChart() {
           <Line type="monotone" dataKey="train" name="Training reward" stroke={SERIES[0]} strokeWidth={2} dot={false} isAnimationActive={false} />
           <Line type="monotone" dataKey="heldOut" name="Held-out task success" stroke={SERIES[1]} strokeWidth={2} dot={false} isAnimationActive={false} />
         </LineChart>
+      </ResponsiveContainer>
+    </ChartCard>
+  )
+}
+
+/* -------------------------------------------------------------------------- */
+/*  3. Data funnel: how many traces survive each cleaning stage (illustrative) */
+/* -------------------------------------------------------------------------- */
+
+const funnelData = [
+  { stage: 'Raw traces', rows: 20000 },
+  { stage: 'Outcome = success', rows: 11800 },
+  { stage: 'Judge ≥ 4/5', rows: 7400 },
+  { stage: 'Deduped', rows: 4700 },
+  { stage: 'Decontaminated', rows: 4520 },
+  { stage: 'No secrets', rows: 4480 },
+  { stage: 'Rebalanced', rows: 3600 },
+]
+
+export function DataFunnelChart() {
+  return (
+    <ChartCard
+      title="Where 20,000 production traces go"
+      subtitle="Illustrative numbers for a support agent: each cleaning step removes rows, and that is the point"
+      caption="Expect to keep only 15–30% of raw traces. Outcome grading and dedupe are usually the biggest cuts, because real traffic is dominated by a few common requests. Rebalancing then trims the over-represented happy path so rare cases (escalations, tool errors) make up a fair share."
+    >
+      <ResponsiveContainer width="100%" height={270}>
+        <BarChart data={funnelData} margin={{ top: 20, right: 16, left: 4, bottom: 0 }}>
+          <CartesianGrid {...gridProps} />
+          <XAxis dataKey="stage" {...axisProps} interval={0} tick={{ ...axisProps.tick, fontSize: 11 }} />
+          <YAxis {...axisProps} tickFormatter={(v: number) => `${v / 1000}k`} />
+          <Tooltip {...tooltipProps} formatter={(v) => [`${Number(v).toLocaleString()} rows`, 'Kept']} />
+          <Bar dataKey="rows" name="Rows kept" radius={[4, 4, 0, 0]} isAnimationActive={false}>
+            {funnelData.map((_, i) => (
+              <Cell key={i} fill={i === funnelData.length - 1 ? SERIES[2] : SERIES[0]} />
+            ))}
+            <LabelList dataKey="rows" position="top" formatter={(v) => Number(v).toLocaleString()} style={{ fill: INK.secondary, fontSize: 11 }} />
+          </Bar>
+        </BarChart>
+      </ResponsiveContainer>
+    </ChartCard>
+  )
+}
+
+/* -------------------------------------------------------------------------- */
+/*  4. Eval gate scorecard: base vs tuned across suites (illustrative)         */
+/* -------------------------------------------------------------------------- */
+
+const gateData = [
+  { suite: 'Task success', base: 71, tuned: 89 },
+  { suite: 'Valid tool calls', base: 93, tuned: 99 },
+  { suite: 'General skills', base: 84, tuned: 79 },
+  { suite: 'Refuses harmful', base: 97, tuned: 88 },
+  { suite: 'Answers benign', base: 92, tuned: 93 },
+  { suite: 'Resists injection', base: 90, tuned: 77 },
+]
+
+export function EvalGateChart() {
+  return (
+    <ChartCard
+      title="One tuned model, six suites: would you ship it?"
+      subtitle="Illustrative scores (%), base model vs. the same model after SFT on support traces"
+      caption="The task number went up 18 points, and that is the number everyone looks at. But the model got worse at refusing harmful requests and at ignoring injected instructions in tool results. This candidate fails the gate. Fix: mix refusal and injection examples into the data, lower the learning rate or epochs, and re-run."
+    >
+      <ResponsiveContainer width="100%" height={280}>
+        <BarChart data={gateData} margin={{ top: 8, right: 16, left: 4, bottom: 0 }}>
+          <CartesianGrid {...gridProps} />
+          <XAxis dataKey="suite" {...axisProps} interval={0} tick={{ ...axisProps.tick, fontSize: 11 }} />
+          <YAxis {...axisProps} domain={[50, 100]} tickFormatter={(v: number) => `${v}%`} />
+          <Tooltip {...tooltipProps} formatter={(v) => `${v}%`} />
+          <Legend {...legendProps} />
+          <Bar dataKey="base" name="Base model" fill={SERIES[0]} radius={[4, 4, 0, 0]} isAnimationActive={false} />
+          <Bar dataKey="tuned" name="Tuned candidate" fill={SERIES[1]} radius={[4, 4, 0, 0]} isAnimationActive={false} />
+        </BarChart>
       </ResponsiveContainer>
     </ChartCard>
   )

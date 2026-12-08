@@ -138,3 +138,33 @@ export function CodingAgentScene() {
     </Figure>
   )
 }
+
+/** Autonomy proportional to reversibility: three tiers of tools, with a human gate on the irreversible ones. */
+export function RiskTiersScene() {
+  return (
+    <Figure
+      caption="Match autonomy to blast radius. Read-only tools run freely; reversible writes run but are logged and can be undone; irreversible actions pause for a human (or a hard policy check in code)."
+      wide
+    >
+      <IsoScene unit={38} maxHeight={420} label="An agent connected to three zones of tools: read-only, reversible writes, and irreversible actions behind a human approval gate">
+        <IsoPlatform x={-0.3} y={-0.3} w={3.2} d={3.2} color="#e0f6e5" />
+        <IsoPlatform x={3.9} y={-4.5} w={3.2} d={3.2} color="#fdf4dd" />
+        <IsoPlatform x={8.1} y={-8.7} w={3.2} d={3.2} color="#fde4e4" />
+        <IsoConnector from={[8.5, 0.1, 0.8]} to={[1.3, 1.3, 0.6]} color="green" packets={2} />
+        <IsoConnector from={[8.5, 0.1, 0.8]} to={[5.5, -2.9, 0.6]} color="yellow" packets={1} />
+        <IsoConnector from={[8.5, 0.1, 0.8]} to={[9.7, -7.1, 0.6]} color="red" packets={1} dashed />
+        <IsoBlock x={0.2} y={1.5} z={0.25} w={1} d={1} h={0.6} color="green" icon="🔎" label="search" />
+        <IsoBlock x={1.5} y={0.2} z={0.25} w={1} d={1} h={0.6} color="green" icon="📖" label="read DB" />
+        <IsoLabel x={0.4} y={0.4} z={2.1} text="① Read-only · runs freely" variant="dark" />
+        <IsoBlock x={4.4} y={-2.7} z={0.25} w={1} d={1} h={0.6} color="yellow" icon="✏️" label="draft reply" />
+        <IsoBlock x={5.7} y={-4.0} z={0.25} w={1} d={1} h={0.6} color="yellow" icon="🎫" label="open ticket" />
+        <IsoLabel x={4.6} y={-3.8} z={2.1} text="② Reversible · logged + undo" variant="dark" />
+        <IsoBlock x={8.6} y={-6.9} z={0.25} w={1} d={1} h={0.6} color="red" icon="💸" label="refund £" />
+        <IsoBlock x={9.9} y={-8.2} z={0.25} w={1} d={1} h={0.6} color="red" icon="🗑️" label="delete data" />
+        <IsoLabel x={8.8} y={-8.0} z={2.1} text="③ Irreversible · needs approval" variant="dark" />
+        <IsoPerson x={12.6} y={-8.0} z={0} label="Human approval" sublabel="or a policy check" />
+        <IsoAgent x={8.5} y={0.1} z={0} label="Agent" />
+      </IsoScene>
+    </Figure>
+  )
+}

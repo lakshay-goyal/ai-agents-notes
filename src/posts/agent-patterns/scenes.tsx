@@ -387,3 +387,51 @@ export function LadderFlow() {
     </FlowPlayer>
   )
 }
+
+/* ------------------------------ Budgets & tripwires (FlowPlayer) ------------------------------ */
+const GUARDS: { id: string; u: number; icon: string; label: string; color: IsoColor; fill: number[] }[] = [
+  // fill level (0–1) of each meter at each of the 6 steps
+  { id: 'steps', u: 3.2, icon: '🔢', label: 'step counter', color: 'blue', fill: [0.15, 0.45, 0.55, 0.6, 0.7, 0.75] },
+  { id: 'tokens', u: 6.0, icon: '🪙', label: 'token budget', color: 'yellow', fill: [0.1, 0.35, 0.8, 0.85, 0.9, 0.95] },
+  { id: 'clock', u: 8.8, icon: '⏱️', label: 'deadline', color: 'aqua', fill: [0.1, 0.3, 0.5, 0.75, 0.8, 0.85] },
+  { id: 'loops', u: 11.6, icon: '🔁', label: 'repeat detector', color: 'pink', fill: [0, 0.2, 0.3, 0.4, 1, 1] },
+]
+
+const GV = -2.2 // screen row the meters stand on
+
+export function BudgetGuardFlow() {
+  return (
+    <FlowPlayer
+      title="🚦 Tripwires around the loop — every agent needs more than one way to stop"
+      steps={[
+        { title: 'A normal loop', body: 'The agent calls the model, runs tools, feeds results back. On a good day it stops by itself (end_turn). Your job is the bad days.', active: ['agent', 'tools'] },
+        { title: 'Count the steps', body: 'A hard cap on model calls. Cheap to implement, and the last line of defence against runaway loops.', active: ['agent', 'steps'] },
+        { title: 'Count tokens (= dollars)', body: 'Step counts lie: one step can read a 200-page PDF. Track input + output tokens across the run and stop at a budget.', active: ['agent', 'tokens'] },
+        { title: 'Watch the clock', body: 'Users and upstream services have deadlines. Check a wall-clock deadline before every model call and every slow tool.', active: ['agent', 'clock'] },
+        { title: 'Detect loops', body: 'The same tool with the same arguments, again and again, means the agent is stuck. Hash (name, args); after N repeats, tell the model to change approach.', active: ['agent', 'loops'] },
+        { title: 'Escalate gracefully', body: 'When any tripwire fires, don’t crash: return a partial result and the reason, or hand over to a human or a fallback. That is a product feature, not a failure.', active: ['loops', 'human'] },
+      ]}
+    >
+      {({ step, isActive, isDim }) => (
+        <IsoScene unit={U} maxHeight={430} label="An agent loop surrounded by four budget meters and an escalation path to a human">
+          <Pads at={[[0, 0], [-3.6, 0, 1.3], ...GUARDS.map((g) => [g.u, GV, 1.4] as [number, number, number]), [11.6, 3.4]]} />
+          <Pipe a={[-0.7, 0]} b={[-3.0, 0]} color="blue" bidirectional dim={isDim('tools')} active={isActive('tools')} />
+          {GUARDS.map((g) => (
+            <Pipe key={g.id} a={[0.7, -0.2]} b={[g.u - 0.5, GV + 0.3]} z={0.45} color={g.color} dim={isDim(g.id)} active={isActive(g.id)} />
+          ))}
+          <Pipe a={[11.6, GV + 0.6]} b={[11.6, 2.8]} z={0.4} color="red" dim={isDim('human')} active={isActive('human')} />
+          <IsoAgent {...box(0, 0, 1.1, 1.1)} z={0.25} s={1.1} label="agent loop" active={isActive('agent')} dim={isDim('agent')} />
+          <Box u={-3.6} v={0} w={0.8} d={0.8} h={0.6} color="blue" icon="🛠️" label="tools" active={isActive('tools')} dim={isDim('tools')} />
+          {GUARDS.map((g) => {
+            const f = g.fill[step]
+            const tripped = f >= 1
+            return (
+              <Box key={g.id} u={g.u} v={GV} w={0.8} d={0.8} h={0.15 + f * 1.1} color={tripped ? 'red' : g.color} icon={g.icon} label={g.label} sublabel={tripped ? 'TRIPPED' : `${Math.round(f * 100)}%`} active={isActive(g.id)} dim={isDim(g.id)} />
+            )
+          })}
+          <IsoPerson {...box(11.6, 3.4, 0.6, 0.6)} z={0.25} label="human / fallback" sublabel="partial result + reason" active={isActive('human')} dim={isDim('human')} />
+        </IsoScene>
+      )}
+    </FlowPlayer>
+  )
+}

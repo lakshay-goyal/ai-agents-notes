@@ -163,3 +163,108 @@ export function BatchScene() {
     </IsoScene>
   )
 }
+
+/* -------------------------------------------------------------------------- */
+/*  5. Lazy tool loading — tool search + defer_loading                         */
+/* -------------------------------------------------------------------------- */
+
+const toolSearchSteps = [
+  {
+    title: 'Eager loading: every schema, every call',
+    body: 'Five MCP servers × ~16 tools each = 80 tool definitions. Without tool search, all of them ride along in the prompt on every single step (~55k tokens in Anthropic’s example), even when the task needs two of them.',
+    active: ['catalog', 'load', 'ctx', 'tools'],
+  },
+  {
+    title: 'Deferred loading: only the search tool + a few hot tools',
+    body: 'Mark the rarely used tools defer_loading: true. You still send every definition in the request, but only the search tool and your 3–5 most-used tools enter the model’s context. The rest wait in the catalog.',
+    active: ['ctx', 'tools', 'search'],
+  },
+  {
+    title: 'The model searches the catalog',
+    body: 'When it needs something it doesn’t have, the model calls the tool search tool with a regex or a plain-English query (“github pull request”). The search runs server-side over names, descriptions and argument names.',
+    active: ['llm', 'q', 'search'],
+  },
+  {
+    title: 'A handful of matches come back',
+    body: 'The search returns tool_reference blocks — up to 5 by default. Good names and namespacing (github_*, slack_*) make this step reliable.',
+    active: ['search', 'm', 'found'],
+  },
+  {
+    title: 'Only those schemas are appended',
+    body: 'The API expands the references into full definitions inline in the conversation. They are APPENDED, not swapped into the tool list, so the cached prefix survives. Context grows by ~3 schemas instead of 80.',
+    active: ['found', 'load', 'ctx', 'tools'],
+  },
+  {
+    title: 'The model calls the tool it found',
+    body: 'From here it’s ordinary tool use. Later turns can reuse discovered tools without searching again.',
+    active: ['llm', 'p1', 'found'],
+  },
+]
+
+export function ToolSearchFlow() {
+  return (
+    <FlowPlayer title="Lazy-loading tools with tool search" steps={toolSearchSteps}>
+      {({ isActive, isDim, step }) => {
+        const toolsH = step === 0 ? 1.7 : step >= 4 ? 0.6 : 0.35
+        const ctxSub = step === 0 ? '~58k tokens / call' : step >= 4 ? '~7k tokens' : '~4k tokens'
+        const loadLabel = step === 0 ? 'all 80 schemas' : step >= 4 ? '+3 appended' : undefined
+        const cat: [number, number][] = []
+        for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) cat.push([8 + i * 0.9, 2.2 + j * 0.9])
+        const foundIdx = new Set([1, 4, 5])
+        return (
+          <IsoScene unit={40} maxHeight={430} label="A context window, a model, a tool search tool and a catalog of deferred tools">
+            <IsoPlatform x={-1.2} y={-3} w={13.6} d={8.4} />
+            {/* context window stack */}
+            <IsoBlock x={0} y={2} z={0.25} w={1.6} d={1.6} h={0.4} color="violet" label="Context window" sublabel={ctxSub} active={isActive('ctx')} dim={isDim('ctx')} />
+            <IsoBlock x={0} y={2} z={0.65} w={1.6} d={1.6} h={toolsH} color="yellow" labelPos="none" active={isActive('tools')} dim={isDim('tools')} />
+            <IsoBlock x={0} y={2} z={0.65 + toolsH} w={1.6} d={1.6} h={0.45} color="blue" labelPos="none" icon="💬" dim={isDim('ctx')} />
+            {/* model */}
+            <IsoOrb x={4.2} y={-1.6} z={0.9} r={0.7} icon="🧠" label="LLM" active={isActive('llm')} dim={isDim('llm')} />
+            {/* search tool */}
+            <IsoBlock x={10.8} y={-1.4} z={0.25} w={0.9} d={0.9} h={0.7} color="aqua" icon="🔎" label="tool_search" sublabel="server-side" active={isActive('search')} dim={isDim('search')} />
+            {/* catalog of deferred tools */}
+            {cat.map(([cx, cy], k) => (
+              <IsoBlock
+                key={k}
+                x={cx}
+                y={cy}
+                z={0.25}
+                w={0.6}
+                d={0.6}
+                h={0.35}
+                color={foundIdx.has(k) && step >= 3 ? 'green' : 'slate'}
+                labelPos="none"
+                active={foundIdx.has(k) ? isActive('found') : isActive('catalog')}
+                dim={foundIdx.has(k) ? isDim('found') && isDim('catalog') : isDim('catalog')}
+              />
+            ))}
+            <IsoLabel x={9.9} y={5} z={0.9} text="Tool catalog" sub="80 deferred tools" />
+            <IsoConnector from={[8, 3, 0.5]} to={[1.6, 2.8, 1]} color={step === 0 ? 'orange' : 'green'} label={loadLabel} active={isActive('load')} dim={isDim('load')} />
+            <IsoConnector from={[1.4, 2, 1.2]} to={[3.6, -1.4, 1.0]} color="blue" active={isActive('p1')} dim={isDim('p1')} />
+            <IsoConnector from={[4.9, -1.7, 1.0]} to={[10.8, -1.0, 0.6]} color="aqua" label="“github pull request”" active={isActive('q')} dim={isDim('q')} />
+            <IsoConnector from={[11.2, -0.5, 0.5]} to={[9.9, 2.2, 0.45]} color="green" label="3 matches" active={isActive('m')} dim={isDim('m')} />
+          </IsoScene>
+        )
+      }}
+    </FlowPlayer>
+  )
+}
+
+/* -------------------------------------------------------------------------- */
+/*  6. Layers of spend protection                                              */
+/* -------------------------------------------------------------------------- */
+
+export function BudgetLayersScene() {
+  return (
+    <IsoScene unit={40} maxHeight={360} label="Four layers of spend protection, from a single call up to the whole workspace">
+      <IsoPlatform x={-0.8} y={-0.8} w={14.2} d={2.8} />
+      <IsoBlock x={0} y={0} z={0.25} w={0.8} d={0.8} h={0.5} color="yellow" icon="✂️" label="Per call" sublabel="max_tokens · effort" />
+      <IsoBlock x={3.4} y={-0.15} z={0.25} w={1.1} d={1.1} h={0.85} color="orange" icon="👣" label="Per run" sublabel="step cap · $ cap · loop detector" />
+      <IsoBlock x={7.1} y={-0.3} z={0.25} w={1.4} d={1.4} h={1.2} color="pink" icon="🏢" label="Per tenant / feature" sublabel="daily quota · rate limit" />
+      <IsoBlock x={11.2} y={-0.45} z={0.25} w={1.7} d={1.7} h={1.6} color="red" icon="🛑" label="Workspace" sublabel="spend limit · kill switch" />
+      <IsoConnector from={[0.8, 0.4, 0.5]} to={[3.4, 0.4, 0.6]} color="slate" />
+      <IsoConnector from={[4.5, 0.4, 0.6]} to={[7.1, 0.4, 0.7]} color="slate" />
+      <IsoConnector from={[8.5, 0.4, 0.7]} to={[11.2, 0.4, 0.8]} color="slate" />
+    </IsoScene>
+  )
+}

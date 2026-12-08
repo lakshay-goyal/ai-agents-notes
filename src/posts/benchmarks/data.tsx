@@ -106,6 +106,24 @@ export const TOOLS: Bench[] = [
     link: 'https://gorilla.cs.berkeley.edu/leaderboard.html',
   },
   {
+    name: 'MCP benchmarks (MCPMark, MCP-Universe, MCP-Bench)',
+    emoji: '🔌',
+    year: 'Salesforce · Accenture/UC Berkeley · MCPMark team · Aug–Sep 2025',
+    tags: ['MCP', 'many tools', 'tool use'],
+    task: (
+      <>
+        Do real work through real MCP servers: GitHub, Notion, Postgres, the filesystem, a Playwright browser, finance and maps APIs. MCPMark has 127
+        tasks over 5 environments, each starting from a curated initial state; MCP-Bench and MCP-Universe connect agents to many live servers at
+        once.
+      </>
+    ),
+    scoring: 'Programmatic verification of the final state (MCPMark, MCP-Universe) or rubric + execution checks (MCP-Bench). Several also log turns and tool calls per task.',
+    why: 'The closest public proxy for “my agent is plugged into a dozen MCP servers”: large tool catalogues, long multi-step tasks (MCPMark averages ~17 tool calls per task) and real APIs.',
+    caveat: 'Young, fast-changing, few independent re-runs; live servers drift, so scores from different months aren’t comparable. None directly measures lazy tool loading — eval that yourself.',
+    top: <>No widely tracked shared leaderboard yet — check mcpmark.ai and mcp-universe.github.io for current rows.</>,
+    link: 'https://arxiv.org/abs/2509.24002',
+  },
+  {
     name: 'AgentBench',
     emoji: '🎒',
     year: 'Tsinghua · Aug 2023',

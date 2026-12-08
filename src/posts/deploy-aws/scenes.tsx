@@ -180,3 +180,129 @@ export function AgentCoreScene() {
     </IsoScene>
   )
 }
+
+/* -------------------------------------------------------------------------- */
+/*  4. Private networking: VPC endpoints vs the NAT + egress allowlist          */
+/* -------------------------------------------------------------------------- */
+
+/** screen-aligned placement: c = screen column (→), r = screen row (↓) */
+const at = (c: number, r: number) => ({ x: (r + c) / 2, y: (r - c) / 2 })
+
+export function PrivateNetworkScene() {
+  const task = at(-8, 4)
+  const bed = at(-2, 0)
+  const sec = at(3, 2)
+  const ecr = at(8, 4)
+  const s3 = at(4.5, 8.5)
+  const nat = at(-7, 12)
+  const fw = at(-1.5, 16)
+  const aws = at(4, -7)
+  const net = at(7, 21)
+  const mid = (p: { x: number; y: number }, z = 0.7): [number, number, number] => [p.x + 0.5, p.y + 0.5, z]
+  return (
+    <IsoScene unit={30} maxHeight={540} label="A Fargate task in a private subnet reaches Bedrock, Secrets Manager and ECR through private VPC endpoints, and S3 through a free gateway endpoint. Only traffic to non-AWS APIs leaves through the NAT gateway and an egress firewall allowlist.">
+      <IsoPlatform x={-3.2} y={-3.2} w={11.6} d={14} color="#efebfd" />
+
+      <IsoBlock x={task.x} y={task.y} z={0.25} w={1.2} d={1.2} h={1} color="violet" icon="🤖" label="Fargate task" sublabel="agent API / worker" active />
+
+      <IsoBlock x={bed.x} y={bed.y} z={0.25} w={1} d={1} h={0.6} color="aqua" icon="🔌" label="Bedrock endpoint" sublabel="PrivateLink" />
+      <IsoBlock x={sec.x} y={sec.y} z={0.25} w={1} d={1} h={0.6} color="red" icon="🔌" label="Secrets endpoint" />
+      <IsoBlock x={ecr.x} y={ecr.y} z={0.25} w={1} d={1} h={0.6} color="orange" icon="🔌" label="ECR · Logs · STS" />
+      <IsoBlock x={s3.x} y={s3.y} z={0.25} w={1} d={1} h={0.4} color="green" icon="🪣" label="S3 gateway endpoint" sublabel="free" />
+      <IsoBlock x={nat.x} y={nat.y} z={0.25} w={1} d={1} h={0.6} color="slate" icon="🚪" label="NAT gateway" sublabel="$ per GB" />
+      <IsoBlock x={fw.x} y={fw.y} z={0.25} w={1} d={1} h={0.8} color="yellow" icon="🧱" label="egress allowlist" sublabel="Network Firewall" />
+
+      <IsoCloud x={aws.x} y={aws.y} z={1.6} icon="☁️" label="AWS services" />
+      <IsoCloud x={net.x} y={net.y} z={1.2} icon="🌍" label="api.anthropic.com only" />
+
+      <IsoConnector from={mid(task, 0.8)} to={mid(bed)} color="aqua" packets={2} />
+      <IsoConnector from={mid(task, 0.8)} to={mid(sec)} color="red" />
+      <IsoConnector from={mid(task, 0.8)} to={mid(ecr)} color="orange" />
+      <IsoConnector from={mid(task, 0.8)} to={mid(s3, 0.5)} color="green" />
+      <IsoConnector from={mid(bed)} to={[aws.x, aws.y, 1.6]} color="aqua" dashed />
+      <IsoConnector from={mid(task, 0.8)} to={mid(nat)} color="ink" />
+      <IsoConnector from={mid(nat)} to={mid(fw)} color="ink" />
+      <IsoConnector from={mid(fw)} to={[net.x, net.y, 1.2]} color="ink" dashed />
+    </IsoScene>
+  )
+}
+
+/* -------------------------------------------------------------------------- */
+/*  5. Workers: SQS → Fargate (Spot) workers, scaled on backlog, with a DLQ      */
+/* -------------------------------------------------------------------------- */
+
+const workerSteps = [
+  {
+    title: 'API and workers are separate services',
+    body: 'The API service answers HTTP fast. Long agent runs are messages on an SQS queue, processed by a separate worker service that scales on its own.',
+    active: [] as string[],
+  },
+  {
+    title: '1 · The API enqueues and returns 202',
+    body: 'POST /runs writes a row in Postgres, sends {run_id} to SQS and answers “202 Accepted” in milliseconds. No HTTP connection waits for the agent.',
+    active: ['api', 'sqs', 'db'],
+  },
+  {
+    title: '2 · A worker claims the run and protects itself',
+    body: 'The worker long-polls SQS, then calls the ECS agent’s task-protection endpoint: “don’t scale me in or replace me for the next 60 minutes.” It extends the message’s visibility timeout after each step as a heartbeat.',
+    active: ['sqs', 'w1', 'db', 'llm'],
+  },
+  {
+    title: '3 · Backlog grows → CloudWatch alarm → more workers',
+    body: 'Scaling watches ApproximateNumberOfMessagesVisible (the backlog), not CPU. Agents sit at low CPU while waiting on the model, so CPU-based scaling would never notice the queue piling up.',
+    active: ['sqs', 'alarm', 'w2', 'w3'],
+  },
+  {
+    title: '4 · A run keeps crashing → dead-letter queue',
+    body: 'After 3 failed receives SQS moves the message to the DLQ instead of retrying forever. An alarm on DLQ depth > 0 tells a human to look. Poison runs stop burning tokens.',
+    active: ['sqs', 'dlq'],
+  },
+  {
+    title: '5 · Spot interruption or deploy: checkpoint and hand back',
+    body: 'Fargate Spot gives a SIGTERM about 2 minutes before reclaiming a task. The worker checkpoints, stops, and the message becomes visible again. Another worker resumes from the last checkpoint in Postgres.',
+    active: ['w3', 'db', 'sqs'],
+  },
+]
+
+export function WorkerPlayer() {
+  const api = at(-8, 3)
+  const sqsP = at(-3.5, 3)
+  const dlq = at(-3.5, 9.5)
+  const alarm = at(1.5, -2.5)
+  const w1 = at(1, 2)
+  const w2 = at(3.5, 4.5)
+  const w3 = at(1, 7)
+  const db = at(8, 7.5)
+  const llm = at(8, -1)
+  return (
+    <FlowPlayer title="📬 Agent workers on ECS: queue, backlog scaling, DLQ and Spot" steps={workerSteps}>
+      {({ isActive, isDim }) => (
+        <IsoScene unit={38} maxHeight={460} label="An API service sends runs to an SQS queue; Fargate worker tasks process them, scale on queue backlog via a CloudWatch alarm, send poison messages to a dead-letter queue, and checkpoint to Postgres.">
+          <IsoPlatform x={1.0} y={-0.3} w={4.4} d={4.6} color="#e3f3e6" />
+          <IsoLabel x={5.4} y={4.3} z={0} text="worker service · Fargate + Spot" variant="plain" dy={18} />
+
+          <IsoBlock x={api.x} y={api.y} z={0} w={1.2} d={1.2} h={1} color="blue" icon="🖥️" label="API service" sublabel="202 + run_id" active={isActive('api')} dim={isDim('api')} />
+          <IsoCylinder x={sqsP.x + 0.5} y={sqsP.y + 0.5} z={0} r={0.6} h={1} color="orange" icon="📬" label="SQS queue" sublabel="runs" active={isActive('sqs')} dim={isDim('sqs')} />
+          <IsoCylinder x={dlq.x + 0.5} y={dlq.y + 0.5} z={0} r={0.45} h={0.7} color="red" icon="☠️" label="DLQ" sublabel="after 3 tries" active={isActive('dlq')} dim={isDim('dlq')} />
+          <IsoBlock x={alarm.x} y={alarm.y} z={0} w={0.9} d={0.9} h={0.6} color="pink" icon="⏰" label="backlog alarm" sublabel="→ scale out" labelPos="top" active={isActive('alarm')} dim={isDim('alarm')} />
+
+          <IsoBlock x={w1.x} y={w1.y} z={0.25} w={1} d={1} h={0.9} color="violet" icon="🔒" labelPos="none" active={isActive('w1')} dim={isDim('w1')} />
+          <IsoBlock x={w2.x} y={w2.y} z={0.25} w={1} d={1} h={0.9} color="violet" icon="🤖" labelPos="none" active={isActive('w2')} dim={isDim('w2')} />
+          <IsoBlock x={w3.x} y={w3.y} z={0.25} w={1} d={1} h={0.9} color="violet" icon="🤖" labelPos="none" active={isActive('w3')} dim={isDim('w3')} />
+
+          <IsoDatabase x={db.x} y={db.y} z={0} s={1} color="aqua" label="RDS" sublabel="runs + checkpoints" active={isActive('db')} dim={isDim('db')} />
+          <IsoOrb x={llm.x} y={llm.y} z={1.2} r={0.55} icon="🧠" color="violet" label="Bedrock / LLM" active={isActive('llm')} dim={isDim('llm')} />
+
+          <IsoConnector from={[api.x + 1.2, api.y + 0.6, 0.5]} to={[sqsP.x + 0.1, sqsP.y + 0.5, 0.5]} color="orange" packets={2} active={isActive('api')} dim={isDim('api')} />
+          <IsoConnector from={[sqsP.x + 0.9, sqsP.y + 0.4, 0.6]} to={[w1.x, w1.y + 0.5, 0.7]} color="orange" active={isActive('w1')} dim={isDim('w1')} />
+          <IsoConnector from={[sqsP.x + 0.9, sqsP.y + 0.7, 0.6]} to={[w3.x, w3.y + 0.5, 0.7]} color="orange" active={isActive('w3')} dim={isDim('w3')} />
+          <IsoConnector from={[sqsP.x + 0.5, sqsP.y + 1.1, 0.4]} to={[dlq.x + 0.5, dlq.y, 0.4]} color="red" dashed active={isActive('dlq')} dim={isDim('dlq')} />
+          <IsoConnector from={[sqsP.x + 0.7, sqsP.y, 0.9]} to={[alarm.x + 0.45, alarm.y + 0.9, 0.3]} color="pink" dashed active={isActive('alarm')} dim={isDim('alarm')} />
+          <IsoConnector from={[alarm.x + 0.9, alarm.y + 0.45, 0.3]} to={[w2.x + 0.5, w2.y, 0.8]} color="pink" active={isActive('alarm')} dim={isDim('alarm')} />
+          <IsoConnector from={[w2.x + 1, w2.y + 0.6, 0.7]} to={[db.x, db.y + 0.3, 0.6]} color="aqua" bidirectional active={isActive('db')} dim={isDim('db')} />
+          <IsoConnector from={[w1.x + 1, w1.y + 0.3, 0.9]} to={[llm.x, llm.y + 0.5, 1.2]} color="violet" bidirectional active={isActive('llm')} dim={isDim('llm')} />
+        </IsoScene>
+      )}
+    </FlowPlayer>
+  )
+}

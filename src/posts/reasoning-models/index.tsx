@@ -1,5 +1,6 @@
 import { Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import {
+  BestPractices,
   Callout,
   CardGrid,
   ChartCard,
@@ -26,8 +27,8 @@ import {
   legendProps,
   tooltipProps,
 } from '@/kit'
-import { AGENT_LOOP, CLAUDE_BASIC, EFFORT_ROUTER, EFFORT_SWEEP, GEMINI_THINKING, OPENAI_REASONING, PROMPT_AFTER, PROMPT_BEFORE } from './code'
-import { FastVsThinkScene, InterleavedFlow, RLTrainingFlow, SignedChainScene } from './scenes'
+import { ADVISOR_PY, AGENT_LOOP, BUDGET_GUARD_PY, CASCADE_PY, CLAUDE_BASIC, EFFORT_ROUTER, EFFORT_SWEEP, GEMINI_THINKING, OPENAI_REASONING, PROMPT_AFTER, PROMPT_BEFORE, STREAM_THINKING_PY } from './code'
+import { FastVsThinkScene, InterleavedFlow, RLTrainingFlow, RoutingFlow, SignedChainScene } from './scenes'
 
 /* Illustrative test-time scaling shape: hard tasks climb roughly log-linearly, easy tasks are flat (and can dip). */
 const scalingData = [
@@ -48,6 +49,19 @@ const effortRows = [
   { effort: 'xhigh', out: 10000 },
   { effort: 'max', out: 24000 },
 ].map((r) => ({ ...r, cost: Math.round(1000 * (3000 * 4 + r.out * 20) / 1e6), secs: Math.round(r.out / 100) }))
+
+/* Illustrative long tail: share of requests per output-token bucket, and the share of output cost they cause
+   (cost ∝ bucket midpoint × request share). */
+const tailBuckets = [
+  { bucket: '<2K', mid: 1, requests: 38 },
+  { bucket: '2–4K', mid: 3, requests: 27 },
+  { bucket: '4–8K', mid: 6, requests: 18 },
+  { bucket: '8–16K', mid: 12, requests: 10 },
+  { bucket: '16–32K', mid: 24, requests: 5 },
+  { bucket: '32–64K', mid: 48, requests: 2 },
+]
+const tailTotal = tailBuckets.reduce((a, b) => a + b.mid * b.requests, 0)
+const tailData = tailBuckets.map((b) => ({ bucket: b.bucket, requests: b.requests, cost: Math.round((100 * b.mid * b.requests) / tailTotal) }))
 
 export default function Post() {
   return (
@@ -565,7 +579,7 @@ export default function Post() {
       <p>
         On current thinking models, native interleaved thinking covers most of what the think tool did, so start there. The idea survives in a
         useful form: if compliance needs a <em>readable</em> record of “which policy applies here?”, a structured <code>check_policy</code> or{' '}
-        <code>plan</code> tool whose input you log is still a solid pattern. You’ll meet explicit planning patterns in the next chapter.
+        <code>plan</code> tool whose input you log is still a solid pattern. You’ll meet explicit planning patterns in <PostLink to="agent-patterns" />.
       </p>
 
       <Section id="gotchas" emoji="⚠️">
@@ -591,16 +605,263 @@ export default function Post() {
         (more in <PostLink to="optimization" />).
       </Callout>
 
+      <Section id="routing" emoji="🔀">
+        Routing between models and effort levels
+      </Section>
+      <p>
+        “Per-route effort” assumes you know the route up front. Often you don’t: the same chat box gets “what are your hours?” and “reconcile these
+        three invoices”. Routing decides, per request, how much reasoning to buy. There are five common shapes, from simplest to fanciest:
+      </p>
+      <CompareTable
+        columns={['Pattern', 'How it works', 'Good for', 'Watch out for']}
+        rows={[
+          [<strong>Static per route</strong>, 'Each endpoint or task type has a fixed model + effort', 'Most apps. Start here', 'Mixed-difficulty endpoints'],
+          [<strong>Router</strong>, 'Rules or a tiny classifier call pick model + effort per request', 'Chat boxes with mixed traffic', 'Router errors are silent; eval the router itself'],
+          [<strong>Cascade</strong>, 'Try cheap first; escalate when a deterministic check fails', 'Outputs you can verify (schemas, tests, policy rules)', 'Escalating most traffic costs more than going big directly'],
+          [<strong>Advisor</strong>, 'A fast executor consults a stronger model only at hard moments (Claude beta)', 'Long agent runs with a few critical decisions', 'Advice from newer advisors is encrypted; cap max_uses'],
+          [<strong>Thinking off between tools</strong>, <>Claude Sonnet 5.5’s <code>{'{type: "between_tools"}'}</code>: no deep think, just short notes between calls</>, 'Latency-sensitive tool loops (voice, chat)', 'Only at effort high or below; re-check quality'],
+        ]}
+      />
+      <RoutingFlow />
+      <Tabs
+        tabs={[
+          { label: '🪜 Cascade', content: <CodeBlock lang="python" title="cascade.py" code={CASCADE_PY} /> },
+          { label: '🧑‍🏫 Advisor tool', content: <CodeBlock lang="python" title="advisor.py" code={ADVISOR_PY} /> },
+        ]}
+      />
+      <Callout type="pro" title="Try “same model, lower effort” before building a cascade">
+        A cascade across models gives up two things: prompt caches are per model, and on current Claude models thinking blocks are bound to the
+        model that wrote them. So a mid-conversation switch starts cold and re-plans from the visible transcript. The newest models at{' '}
+        <code>low</code> or <code>medium</code> effort often match older models at high effort. Measure that first; if you do cascade, escalate into
+        a <strong>new conversation</strong> with explicit feedback rather than switching models mid-thread.
+      </Callout>
+
+      <Section id="evaluating" emoji="📊">
+        Evaluating reasoning vs non-reasoning
+      </Section>
+      <p>
+        “Is the thinking worth it?” is an empirical question, and accuracy alone answers it badly. A reasoning setting can win on accuracy and lose
+        on everything users feel. Score every configuration on the same table:
+      </p>
+      <CompareTable
+        columns={['Setup (one support-agent route)', 'Task success', 'pass^3', 'Cost / solved task', 'p95 latency']}
+        highlightCol={3}
+        rows={[
+          [<>Sonnet 5.5, <code>between_tools</code> (thinking off)</>, '71%', '52%', '$0.031', '6 s'],
+          [<>Sonnet 5.5, effort <code>medium</code></>, '84%', '73%', '$0.036', '11 s'],
+          [<>Sonnet 5.5, effort <code>high</code></>, '86%', '76%', '$0.058', '19 s'],
+          [<>Opus 5.5, effort <code>medium</code></>, '89%', '81%', '$0.071', '17 s'],
+          [<>Opus 5.5, effort <code>xhigh</code></>, '90%', '83%', '$0.164', '48 s'],
+        ]}
+        caption="Illustrative numbers, not a benchmark. The shape is typical: a big jump from no thinking to some thinking, then a knee. Here Sonnet medium wins on cost per solved task; Opus medium wins if reliability (pass^3) matters most."
+      />
+      <ul>
+        <li>
+          <strong>Cost per solved task, not per call.</strong> Divide total spend (all steps, all retries) by tasks that actually passed. Thinking
+          that avoids a retry can be free.
+        </li>
+        <li>
+          <strong>Consistency: pass^k.</strong> Run each case 3–5 times. <em>pass^k</em> (all k runs succeed) exposes flaky configurations that a
+          single run hides. Agents that act on real systems need consistency more than peak accuracy.
+        </li>
+        <li>
+          <strong>Latency percentiles.</strong> Thinking length has a long tail, so p95 moves much more than the median. Users feel p95.
+        </li>
+        <li>
+          <strong>Slice by difficulty.</strong> Tag cases easy / medium / hard. Thinking usually helps the hard slice and does nothing (or slightly
+          hurts) the easy one, which is exactly the evidence you need for a router.
+        </li>
+        <li>
+          <strong>Grade the trajectory too.</strong> Number of tool calls, wasted calls, and whether the agent stopped at the right time. See{' '}
+          <PostLink to="evaluation" />.
+        </li>
+      </ul>
+
+      <Section id="cost-control" emoji="💥">
+        Preventing cost blowups
+      </Section>
+      <p>
+        Reasoning costs don’t grow gently. Thinking length has a <strong>long tail</strong>: most requests think briefly, a few think for tens of
+        thousands of tokens, and those few dominate the bill. Multiply by agent steps, retries and parallel sub-agents, and one bad prompt change can
+        triple a monthly invoice overnight.
+      </p>
+      <ChartCard title="A few long thinkers pay most of the bill" subtitle="Illustrative distribution of output tokens per request on one high-effort route: share of requests vs share of output cost">
+        <ResponsiveContainer width="100%" height={250}>
+          <BarChart data={tailData} barGap={3}>
+            <CartesianGrid {...gridProps} />
+            <XAxis dataKey="bucket" {...axisProps} />
+            <YAxis {...axisProps} unit="%" />
+            <Tooltip {...tooltipProps} />
+            <Legend {...legendProps} />
+            <Bar isAnimationActive={false} dataKey="requests" name="% of requests" fill={SERIES[0]} radius={[4, 4, 0, 0]} />
+            <Bar isAnimationActive={false} dataKey="cost" name="% of output cost" fill={SERIES[1]} radius={[4, 4, 0, 0]} />
+          </BarChart>
+        </ResponsiveContainer>
+      </ChartCard>
+      <p>
+        In this (made-up but typical) shape, the 7% of requests above 16K output tokens cost about 38% of the money. So the controls that matter
+        target the tail:
+      </p>
+      <CardGrid cols={2}>
+        <InfoCard icon="🧱" title="Per-call ceiling" color="blue">
+          <code>max_tokens</code> on every call. It includes thinking, so treat a <code>max_tokens</code> stop as an error to investigate, not a
+          normal ending.
+        </InfoCard>
+        <InfoCard icon="⏳" title="A budget the model can see" color="accent">
+          A <strong>task budget</strong> (Claude beta, minimum 20K tokens) shows the model a countdown across the whole agentic task so it paces
+          itself and wraps up instead of being cut off.
+        </InfoCard>
+        <InfoCard icon="🛑" title="A budget your code enforces" color="red">
+          Step caps, a running token/cost total per task, and a kill switch that returns partial results. Hosted platforms add hard session
+          budgets (Managed Agents has dollar-denominated ones).
+        </InfoCard>
+        <InfoCard icon="📈" title="Alerts on the tail" color="orange">
+          Track p50 / p95 / p99 output tokens <em>per route</em> and alert on shifts. A prompt or model change that doubles p99 shows up there days
+          before it shows up on the invoice.
+        </InfoCard>
+      </CardGrid>
+      <CodeBlock lang="python" title="budget_guard.py" code={BUDGET_GUARD_PY} highlight={[12, 19, 26, 27, 28, 29]} />
+      <Callout type="warn" title="The classic blowups">
+        <ul>
+          <li><strong>Retry storms:</strong> a timeout on a 3-minute high-effort call, retried 3 times, is 4 full thinking bills. Stream instead of retrying on timeouts.</li>
+          <li><strong>Effort inherited everywhere:</strong> a global <code>xhigh</code> that also hits classification and summarisation routes.</li>
+          <li><strong>Sub-agent fan-out:</strong> 10 parallel sub-agents at high effort = 10 thinking bills per step. Give workers low effort or a smaller model.</li>
+          <li><strong>Model upgrades:</strong> effort levels are recalibrated between versions, and Opus 5.5 defaults to <code>medium</code> while others default to <code>high</code>. Set effort explicitly and re-run the sweep.</li>
+          <li><strong>Fast mode everywhere:</strong> Opus 5.5 fast mode is up to ~2.5× faster output at 2× the price. Use it on latency-critical routes only.</li>
+        </ul>
+      </Callout>
+
+      <Section id="streaming-ux" emoji="📡">
+        Streaming thinking &amp; latency UX
+      </Section>
+      <p>
+        A reasoning model changes what “latency” means. Time to first <em>token</em> is fast; time to first <em>useful</em> token can be 20 seconds of
+        thinking later. Users forgive waiting; they don’t forgive a frozen screen. Three rules:
+      </p>
+      <Steps>
+        <Step title="Always stream long turns">
+          It keeps HTTP connections alive (non-streaming high-effort calls can hit timeouts) and lets you show progress. The SDK’s{' '}
+          <code>get_final_message()</code> still gives you the complete response at the end.
+        </Step>
+        <Step title="Show that thinking is happening">
+          On Claude the default <code>display</code> is <code>"omitted"</code>: thinking blocks stream with empty text. Show a “Thinking…” state on{' '}
+          <code>content_block_start</code>, or opt into <code>"summarized"</code> for a collapsible reasoning panel, or <code>"updates"</code> (beta)
+          for short progress notes between tool calls.
+        </Step>
+        <Step title="Keep the answer primary">
+          Thinking summaries go in a secondary, collapsed panel. Never mix them into the answer text, and never treat them as the official
+          explanation (see <a href="#faithfulness">above</a>).
+        </Step>
+      </Steps>
+      <CodeBlock lang="python" title="stream_thinking.py" code={STREAM_THINKING_PY} />
+      <CompareTable
+        columns={['Latency lever', 'Effect', 'Cost']}
+        rows={[
+          ['Lower effort', 'Less thinking → faster first useful token and fewer tool calls', 'Possible quality loss on hard tasks'],
+          ['Thinking off between tools (Sonnet 5.5)', 'Snappy tool loops', 'Quality loss on multi-step reasoning'],
+          ['Fast mode (Opus 5.5)', 'Up to ~2.5× faster output tokens', '2× price per token'],
+          ['Smaller model for the first response', 'Instant acknowledgement while a deep model works', 'Two calls, more plumbing'],
+          ['Prompt caching', 'Faster time to first token on long, stable prefixes', 'Keep the prefix stable'],
+        ]}
+      />
+
+      <Section id="caching" emoji="💾">
+        Thinking × prompt caching
+      </Section>
+      <p>
+        Prompt caching and thinking interact in ways that silently double your input bill if you don’t know them. The cache is a prefix match, and
+        on Claude the thinking and effort settings are part of what gets matched:
+      </p>
+      <CompareTable
+        columns={['You change…', 'Effect on the cache', 'Do this instead']}
+        rows={[
+          [<>Top-level <code>effort</code> or <code>thinking</code> mid-conversation</>, 'Messages cache invalidated (on some models, tools + system too)', <>Pin per route; or use the beta per-message effort system message, which keeps the cache</>],
+          ['The model mid-conversation', 'Full cold start: caches are per model', 'Switch between conversations, not inside one'],
+          ['Earlier turns (trim, edit, re-summarise)', 'Cache misses from the edit onward, and later thinking blocks invalidated', 'Append-only history; server-side context editing or compaction'],
+          [<>Server-side thinking clearing (<code>clear_thinking_…</code>)</>, 'Cache invalidated at the point of clearing', 'Usually keep thinking (the default on current models) unless context is tight'],
+          ['Nothing: a plain new user message', 'Cache stays valid on current models (previous thinking is preserved)', '—'],
+        ]}
+        caption="Claude behaviour as of December 2026; older Claude models stripped previous-turn thinking, which broke the cache on every new user message. Verify with usage.cache_read_input_tokens."
+      />
+      <Callout type="tip" title="Two quick checks">
+        <ul>
+          <li>
+            Log <code>cache_read_input_tokens</code> per request. If it drops to zero mid-conversation, something upstream of the breakpoint changed,
+            and with thinking on, the usual suspect is an effort or history edit.
+          </li>
+          <li>
+            If you pre-warm caches, send the <strong>same</strong> <code>thinking</code> and <code>effort</code> settings as real traffic, or you warm
+            an entry nobody hits.
+          </li>
+        </ul>
+      </Callout>
+
+      <Section id="production-checklist" emoji="✅">
+        Production best practices
+      </Section>
+      <BestPractices
+        groups={[
+          {
+            label: 'Choosing & routing',
+            icon: '🔀',
+            items: [
+              { level: 'must', title: 'Set effort explicitly on every route', detail: 'Defaults differ between models (Opus 5.5: medium; most others: high) and change between versions. Never inherit one.' },
+              { level: 'do', title: 'Pick levels with a sweep on your own evals', detail: 'Run 3–4 levels, read off the knee, re-run on every model change.' },
+              { level: 'do', title: 'Route by difficulty; escalate on failed checks', detail: <>Cheap lane first, deterministic verifier, escalate into a new conversation with feedback (<PostLink to="optimization" />).</> },
+              { level: 'avoid', title: 'Switching models mid-conversation', detail: 'Caches are per model and thinking blocks are model-bound: the new model re-plans cold.' },
+            ],
+          },
+          {
+            label: 'Agent loop integrity',
+            icon: '🔁',
+            items: [
+              { level: 'must', title: 'Append response.content unchanged', detail: 'Thinking blocks, signatures, tool_use and text go back together, in order, every turn.' },
+              { level: 'must', title: 'Keep history append-only', detail: <>No trimming or editing earlier turns. Use server-side context editing, compaction and mid-conversation system messages (<PostLink to="tools-and-mcp" />).</> },
+              { level: 'do', title: 'Give goals and “done when”, not procedures', detail: 'Exit criteria are the best defence against overthinking and endless tool calls.' },
+            ],
+          },
+          {
+            label: 'Cost & latency control',
+            icon: '💸',
+            items: [
+              { level: 'must', title: 'Layered budgets', detail: <><code>max_tokens</code> per call, a task budget the model sees, and a step + spend cap your code enforces.</> },
+              { level: 'must', title: 'Monitor p95/p99 output tokens per route', detail: <>The tail drives the bill. Alert on shifts after prompt or model changes (<PostLink to="observability" />).</> },
+              { level: 'do', title: 'Low effort for sub-agents and high-volume routes', detail: 'Classification, extraction, routing and simple reading rarely need deep thinking.' },
+              { level: 'avoid', title: 'Retrying long thinking calls on timeout', detail: 'Stream instead. Each retry is another full thinking bill.' },
+            ],
+          },
+          {
+            label: 'UX & streaming',
+            icon: '📡',
+            items: [
+              { level: 'must', title: 'Stream every long turn and show progress', detail: <>Default <code>display</code> is omitted on current Claude models: show a thinking state, a summary or progress updates.</> },
+              { level: 'do', title: 'Keep thinking summaries secondary', detail: 'Collapsed panel, clearly labelled. The answer and its explicit rationale are what users rely on.' },
+            ],
+          },
+          {
+            label: 'Evaluation & safety',
+            icon: '🔬',
+            items: [
+              { level: 'must', title: 'Judge cost per solved task, with pass^k', detail: <>Accuracy, consistency, cost per success and p95 latency on the same table (<PostLink to="evaluation" />).</> },
+              { level: 'do', title: 'Slice evals by difficulty', detail: 'Proves where thinking pays and gives your router its training data.' },
+              { level: 'avoid', title: 'Treating or training on the chain of thought as an explanation', detail: <>It’s a signal, not a record. Guardrails check actions (<PostLink to="security-and-guardrails" />).</> },
+              { level: 'avoid', title: 'Prompts that try to extract raw reasoning', detail: <>They don’t work and can be refused (<code>reasoning_extraction</code>). Ask for an explanation in the answer instead.</> },
+            ],
+          },
+        ]}
+      />
+
       <KeyTakeaways
         items={[
           'Reasoning models spend test-time compute: hidden thinking tokens before (and between) actions. Gains are big on hard, checkable, multi-step tasks and close to zero on easy ones.',
           'The thinking was trained with reinforcement learning on verifiable rewards (o1, DeepSeek-R1). That’s why they shine at maths, code with tests, and planning.',
-          'In 2026 “reasoning” is a dial, not a model: Claude effort (low → max), OpenAI reasoning.effort, Gemini thinking_level. Hard token budgets are deprecated.',
-          'Thinking is billed as output even when hidden. Choose effort per route and judge cost per completed task, not per request.',
+          'In 2026 “reasoning” is a dial, not a model: Claude effort (low → max), OpenAI reasoning.effort, Gemini thinking_level. Hard token budgets are deprecated. Set effort explicitly: defaults differ by model.',
+          'Thinking is billed as output even when hidden, and its length has a long tail. Use layered budgets (max_tokens, task budget, step + spend caps) and watch p95/p99 output tokens per route.',
           'In agents, interleaved thinking after each tool result is the real win. Keep it working by sending thinking back unchanged and keeping history append-only (signatures bind it to the conversation).',
-          'Prompt with goal + why + done-criteria + verification. Drop “think step by step” and rigid procedures.',
-          'A chain of thought is a signal, not a faithful explanation. Never train or reward on how the reasoning looks.',
-          'More thinking can hurt: overthinking and inverse scaling are real. Use effort routing, done-criteria and task budgets.',
+          'Route by difficulty: static per-route effort first, then routers, verifier-gated cascades or an advisor. Prefer lower effort on the same model before switching models; caches and thinking are per model.',
+          'Evaluate on cost per solved task, pass^k consistency and p95 latency, sliced by difficulty, not on accuracy alone.',
+          'Stream long turns and show progress (display summarized/updates). Pin thinking and effort per route so prompt caching keeps working.',
+          'Prompt with goal + why + done-criteria + verification. A chain of thought is a signal, not a faithful explanation: never train on how it looks.',
         ]}
       />
 
@@ -609,6 +870,14 @@ export default function Post() {
         <li>
           <a href="https://platform.claude.com/docs/en/build-with-claude/extended-thinking">Anthropic — Extended & adaptive thinking docs</a> · effort,
           display modes, thinking with tool use
+        </li>
+        <li>
+          <a href="https://platform.claude.com/docs/en/build-with-claude/effort">Anthropic — Effort</a> ·{' '}
+          <a href="https://platform.claude.com/docs/en/build-with-claude/task-budgets">Task budgets</a> ·{' '}
+          <a href="https://platform.claude.com/docs/en/agents-and-tools/tool-use/advisor-tool">Advisor tool</a> ·{' '}
+          <a href="https://platform.claude.com/docs/en/build-with-claude/streaming">Streaming</a> ·{' '}
+          <a href="https://platform.claude.com/docs/en/build-with-claude/prompt-caching">Prompt caching</a> ·{' '}
+          <a href="https://platform.claude.com/docs/en/build-with-claude/fast-mode">Fast mode</a>
         </li>
         <li>
           <a href="https://developers.openai.com/api/docs/guides/reasoning">OpenAI — Reasoning models guide</a> · reasoning effort, summaries,
@@ -645,8 +914,9 @@ export default function Post() {
       </ul>
 
       <p>
-        You now have all the building blocks: prompts, tools, memory, and a model that can reason between steps.
-        Time to assemble them into proven shapes. 👉 Next up: <PostLink to="agent-patterns" />
+        You now have all the building blocks: prompts, tools, memory, and a model that can reason between steps. Next, <strong>Part 3</strong> goes
+        deep on the knowledge side of agents, starting with 👉 <PostLink to="rag-fundamentals" />. If you’d rather assemble the blocks into proven
+        agent shapes first, jump ahead to <PostLink to="agent-patterns" /> in Part 4.
       </p>
     </>
   )

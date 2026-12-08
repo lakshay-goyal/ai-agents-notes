@@ -21,7 +21,10 @@ def _ev(n):
     if isinstance(n, ast.Constant) and isinstance(n.value, (int, float)):
         return n.value
     if isinstance(n, ast.BinOp):
-        return _OPS[type(n.op)](_ev(n.left), _ev(n.right))
+        left, right = _ev(n.left), _ev(n.right)
+        if isinstance(n.op, ast.Pow) and abs(right) > 100:   # 9**9**9 would hang the worker
+            raise ValueError("exponent too large")
+        return _OPS[type(n.op)](left, right)
     if isinstance(n, ast.UnaryOp):
         return _OPS[type(n.op)](_ev(n.operand))
     raise ValueError("unsupported expression")
@@ -198,7 +201,7 @@ agent = Agent(
     tools=[web_search, calculator],   # or the hosted WebSearchTool()
     output_type=Answer,
     input_guardrails=[not_empty],
-    # model="gpt-5.6-sol",           # default model if omitted: see docs
+    # model="gpt-6.2-sol",           # default model if omitted: see docs
 )
 
 async def main():

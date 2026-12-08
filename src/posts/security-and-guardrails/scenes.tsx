@@ -211,3 +211,116 @@ export function CamelFlow() {
     </FlowPlayer>
   )
 }
+
+/* -------------------------------------------------------------------------- */
+/*  5. Credential-injecting egress proxy                                      */
+/* -------------------------------------------------------------------------- */
+
+const proxySteps = [
+  {
+    title: 'The agent’s code calls an API — with a fake key',
+    body: 'Inside the sandbox, the agent runs code that calls api.stripe.com. The only "key" it has is a placeholder string. Even if it is tricked into printing every environment variable, there is nothing worth stealing.',
+    active: ['sandbox', 'c-out'],
+  },
+  {
+    title: 'The egress proxy checks the destination',
+    body: 'All traffic leaves through one proxy. It compares the host against an allowlist for THIS agent. api.stripe.com is on the list, so the request may continue.',
+    active: ['proxy', 'c-out'],
+  },
+  {
+    title: 'The real secret is added outside the sandbox',
+    body: 'The proxy fetches the real key from the vault and overwrites the Authorization header. The secret never enters the model’s context, the sandbox, or the agent’s logs.',
+    active: ['proxy', 'vault', 'c-vault'],
+  },
+  {
+    title: 'The request reaches the real API',
+    body: 'Stripe sees a normal, correctly authenticated call. Short-lived, narrowly scoped keys (e.g. a restricted key that can only read invoices) limit the damage even here.',
+    active: ['api', 'c-api', 'proxy'],
+  },
+  {
+    title: 'An injected exfiltration attempt hits a wall',
+    body: 'A poisoned document convinced the agent to POST data to evil.example. The proxy has no rule for that host: 403, nothing leaves, and a security event fires.',
+    active: ['evil', 'c-evil', 'proxy'],
+  },
+  {
+    title: 'Every decision is logged',
+    body: 'Allowed and denied requests both go to an append-only audit log. A spike in denials from one session is one of the best prompt-injection alarms you can have.',
+    active: ['log', 'c-log', 'proxy'],
+  },
+]
+
+export function CredentialProxyFlow() {
+  return (
+    <FlowPlayer title="Secrets stay outside: a credential-injecting egress proxy" steps={proxySteps}>
+      {({ isActive, isDim }) => (
+        <IsoScene unit={40} maxHeight={430} label="Sandbox with placeholder key, egress proxy with vault, allowed API, blocked attacker host, audit log.">
+          <IsoPlatform x={-1} y={0.6} w={4} d={3.4} color="#dbe9fb" />
+          <IsoText x={-0.8} y={3.85} z={0.25} text="SANDBOX" size={10} color="#7a90b0" />
+          <IsoConnector from={[1.6, 2.3, 0.8]} to={[5, 2.5, 0.8]} color="blue" active={isActive('c-out')} dim={isDim('c-out')} />
+          <IsoConnector from={[5.6, -1.2, 0.6]} to={[5.6, 1.9, 0.7]} color="yellow" active={isActive('c-vault')} dim={isDim('c-vault')} />
+          <IsoConnector from={[6.3, 2.3, 0.8]} to={[10, 0.6, 0.8]} color="green" active={isActive('c-api')} dim={isDim('c-api')} label="real key" />
+          <IsoConnector from={[6.3, 3, 0.8]} to={[9.6, 5.3, 0.8]} color="red" dashed active={isActive('c-evil')} dim={isDim('c-evil')} />
+          <IsoConnector from={[5.6, 3.3, 0.5]} to={[5.6, 6.2, 0.5]} color="slate" active={isActive('c-log')} dim={isDim('c-log')} />
+          <IsoAgent x={0.5} y={1.8} z={0.25} label="Agent code" sublabel="holds a placeholder" active={isActive('sandbox')} dim={isDim('sandbox')} />
+          <IsoBlock x={5} y={1.9} w={1.2} d={1.2} h={1.1} color="green" icon="🚦" label="Egress proxy" sublabel="allowlist + inject" active={isActive('proxy')} dim={isDim('proxy')} />
+          <IsoBlock x={5.1} y={-2.4} w={1} d={1} h={0.8} color="yellow" icon="🔐" label="Vault" sublabel="real secrets" active={isActive('vault')} dim={isDim('vault')} />
+          <IsoCloud x={11} y={0.2} z={1} icon="💳" label="api.stripe.com" sublabel="allowed" active={isActive('api')} dim={isDim('api')} />
+          <IsoCloud x={10.6} y={5.6} z={1} icon="🕵️" label="evil.example" sublabel="403 — no rule" active={isActive('evil')} dim={isDim('evil')} />
+          <IsoServer x={5.2} y={6.2} s={0.8} label="Audit log" active={isActive('log')} dim={isDim('log')} />
+        </IsoScene>
+      )}
+    </FlowPlayer>
+  )
+}
+
+/* -------------------------------------------------------------------------- */
+/*  6. Poisoned knowledge: RAG corpus + long-term memory                      */
+/* -------------------------------------------------------------------------- */
+
+export function PoisonedKnowledgeScene() {
+  return (
+    <IsoScene unit={40} maxHeight={470} label="A poisoned document flows through ingestion into a vector database; guards tag provenance, filter by tenant, and gate memory writes.">
+      <IsoPlatform x={-0.8} y={-0.5} w={15.3} d={7} />
+      <IsoDocs x={0} y={0.5} z={0.25} count={3} label="Docs, tickets, web" sublabel="anyone can write these" />
+      <IsoBlock x={-0.2} y={5} z={0.25} w={0.8} d={0.8} h={0.9} color="red" icon="☣️" label="Poisoned PDF" sublabel="hidden instructions" />
+      <IsoBlock x={4} y={1.5} z={0.25} w={1.2} d={1.2} h={0.9} color="yellow" icon="🧹" label="Ingest guard" sublabel="scan · tag source · ACLs" />
+      <IsoCylinder x={9} y={1.7} z={0.25} r={0.8} h={1.3} rings={3} color="violet" label="Vector DB" sublabel="tenant + source + trust tags" labelPos="top" />
+      <IsoBlock x={8} y={5} z={0.25} w={1.2} d={1} h={0.7} color="aqua" icon="🔎" label="Retriever" sublabel="tenant filter in code" />
+      <IsoAgent x={12.4} y={4.6} z={0.25} label="Agent" sublabel="sees chunks as <untrusted>" />
+      <IsoBlock x={12.6} y={0.6} z={0.25} w={1} d={1} h={0.8} color="pink" icon="🧠" label="Memory" sublabel="write gate + expiry" labelPos="top" />
+      <IsoConnector from={[1, 1.2, 0.6]} to={[4, 2, 0.7]} color="slate" />
+      <IsoConnector from={[0.6, 5.3, 0.6]} to={[4.2, 2.7, 0.7]} color="red" packets={2} />
+      <IsoConnector from={[5.2, 2.1, 0.7]} to={[8.2, 1.8, 0.8]} color="yellow" />
+      <IsoConnector from={[9, 2.5, 0.6]} to={[8.7, 5, 0.6]} color="violet" />
+      <IsoConnector from={[9.2, 5.5, 0.6]} to={[12.3, 5, 0.8]} color="aqua" />
+      <IsoConnector from={[12.9, 4.6, 1]} to={[13.1, 1.6, 0.7]} color="pink" dashed label="write?" />
+    </IsoScene>
+  )
+}
+
+/* -------------------------------------------------------------------------- */
+/*  7. Approval tiers — a staircase of risk                                   */
+/* -------------------------------------------------------------------------- */
+
+const TIERS = [
+  { i: 0, h: 0.5, color: 'green', icon: '👀', label: 'T0 · Read', sub: 'auto + log' },
+  { i: 1, h: 1, color: 'aqua', icon: '✏️', label: 'T1 · Undoable write', sub: 'auto + undo' },
+  { i: 2, h: 1.6, color: 'orange', icon: '📤', label: 'T2 · External', sub: 'human approves' },
+  { i: 3, h: 2.3, color: 'red', icon: '💣', label: 'T3 · Irreversible', sub: '2 humans or never' },
+]
+
+export function ApprovalTiersScene() {
+  // Step along (+x, −y) so the staircase runs left → right on screen.
+  const step = 2.8
+  return (
+    <IsoScene unit={40} maxHeight={330} label="Four tiers of tool risk drawn as a staircase: read, reversible write, external, irreversible.">
+      {TIERS.map((t) => (
+        <IsoPlatform key={'p' + t.label} x={t.i * step - 0.3} y={-t.i * step - 0.3} w={1.8} d={1.8} color="#f3efe6" />
+      ))}
+      {TIERS.map((t) => (
+        <IsoBlock key={t.label} x={t.i * step} y={-t.i * step} z={0.25} w={1.2} d={1.2} h={t.h} color={t.color} icon={t.icon} label={t.label} sublabel={t.sub} />
+      ))}
+      <IsoLabel x={3 * step + 0.6} y={-3 * step + 0.6} z={4} text="more friction ↑" variant="dark" />
+    </IsoScene>
+  )
+}

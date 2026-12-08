@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import {
   Badge,
+  BestPractices,
   Callout,
   CardGrid,
   ChartCard,
@@ -17,6 +18,7 @@ import {
   Reveal,
   SERIES,
   Section,
+  StatRow,
   Tabs,
   Term,
   axisProps,
@@ -29,6 +31,8 @@ import {
   chainingCode,
   codeactCode,
   evaluatorCode,
+  evaluatorProdCode,
+  guardedLoopCode,
   helperCode,
   hitlCode,
   orchestratorCode,
@@ -37,10 +41,12 @@ import {
   reactCode,
   reflexionCode,
   routingCode,
+  structuredRouteCode,
   totCode,
 } from './code'
 import {
   AugmentedScene,
+  BudgetGuardFlow,
   ChainScene,
   CodeActScene,
   EvaluatorScene,
@@ -85,6 +91,20 @@ function PatternFacts({ when, pros, cons }: { when: ReactNode; pros: ReactNode[]
 const paperResults = [
   { task: 'Game of 24 (ToT paper)', baseline: 4, pattern: 74 },
   { task: 'HumanEval (Reflexion paper)', baseline: 80, pattern: 91 },
+]
+
+/** Counted from this chapter's sketches at their default parameters (worst case, no early exit). */
+const patternCalls = [
+  { p: 'Single call', total: 1, sequential: 1 },
+  { p: 'Routing', total: 2, sequential: 2 },
+  { p: 'Chain (3)', total: 3, sequential: 3 },
+  { p: 'Sectioning (3)', total: 3, sequential: 1 },
+  { p: 'Voting (5)', total: 5, sequential: 1 },
+  { p: 'Orchestrator (4)', total: 6, sequential: 3 },
+  { p: 'Evaluator (3)', total: 7, sequential: 7 },
+  { p: 'ReAct (8)', total: 8, sequential: 8 },
+  { p: 'Plan-exec (4)', total: 10, sequential: 10 },
+  { p: 'Tree of thoughts', total: 30, sequential: 6 },
 ]
 
 export default function Post() {
@@ -184,6 +204,12 @@ export default function Post() {
         pros={['Specialised prompts beat one giant prompt', 'Big savings: send easy work to small models', 'Branches evolve independently']}
         cons={['A misroute sends the user down the wrong path', 'One more call of latency', 'Needs a sensible fallback route']}
       />
+      <Callout type="warn" title="The sketch above is the demo version">
+        A free-text label parsed with <code>.strip().lower()</code> breaks the first time the model answers “Refund.” or “billing/refund”. In
+        production the router returns a <strong>typed object</strong> (intent, confidence, needs-human), low-confidence inputs take a fallback
+        branch, and an overloaded model fails over to another one. The full version is in{' '}
+        <a href="#structured-control-flow">Deterministic code around the LLM</a> below.
+      </Callout>
 
       <Section id="parallelization" emoji="🔀">
         Workflow 3 — parallelization: sectioning &amp; voting
@@ -243,6 +269,31 @@ export default function Post() {
         This is the doorway to multi-agent systems. Anthropic’s Research feature is an orchestrator–worker design with Claude subagents — the
         whole story is in <PostLink to="multi-agent-systems" />.
       </Callout>
+      <Callout type="pro" title="Orchestrator–workers in production: five rules">
+        <ol>
+          <li>
+            <strong>Make the plan a typed object, not prose.</strong> Ask for a JSON plan via structured outputs (<code>output_config.format</code>)
+            so <code>json.loads</code> can’t blow up on a stray sentence, then <strong>validate it in code</strong>: cap the number of subtasks,
+            reject duplicates, reject anything outside the allowed tools.
+          </li>
+          <li>
+            <strong>Bound the fan-out.</strong> A semaphore for concurrency (rate limits are per minute, per organisation) and a per-worker
+            timeout. Anthropic saw early versions of its research system spawn 50 sub-agents for simple queries.
+          </li>
+          <li>
+            <strong>Workers return small, structured results</strong> — a summary, sources, “what I couldn’t verify” — never their whole
+            transcript. Large artifacts go to a file or store; pass back a reference.
+          </li>
+          <li>
+            <strong>Partial failure is normal.</strong> A failed worker returns an error record; the synthesiser is told what’s missing instead of
+            the whole run dying.
+          </li>
+          <li>
+            <strong>Log the plan.</strong> When an answer is wrong, the first question is “was the plan wrong or a worker?” — you can only answer it
+            if the plan is in the trace.
+          </li>
+        </ol>
+      </Callout>
 
       <Section id="evaluator-optimizer" emoji="🔁">
         Workflow 5 — evaluator–optimizer
@@ -264,6 +315,30 @@ export default function Post() {
         A model grading its own work tends to like it. Whenever you can, make the evaluator <strong>external</strong>: run the tests, validate the
         JSON, check the word count in code. Use an LLM judge only for what code can’t check.
       </Callout>
+      <h3>The hardened version</h3>
+      <p>
+        The sketch above has four production bugs hiding in it: it trusts a free-text “PASS”, it returns the <em>last</em> draft even if round 2
+        was better, it keeps paying for rounds that don’t improve anything, and it asks an LLM to check things a regex could. Fixed:
+      </p>
+      <CodeBlock title="evaluator_prod.py" code={evaluatorProdCode} highlight={[20, 22, 26, 29, 30]} />
+      <ul>
+        <li>
+          <strong>Typed verdicts.</strong> <code>passed</code>, a <code>score</code> and a list of <code>fixes</code>, enforced by structured
+          outputs. Your loop branches on a boolean, not on whether a string starts with “PASS”.
+        </li>
+        <li>
+          <strong>Cheap checks first.</strong> Word counts, required fields, banned phrases, JSON schema, unit tests — run them in code and only
+          call the judge when they pass.
+        </li>
+        <li>
+          <strong>Plateau detection.</strong> If the score didn’t go up, another round is unlikely to help. Stop, and return the best draft so
+          far.
+        </li>
+        <li>
+          <strong>Narrow revisions.</strong> “Apply only these fixes” stops the generator from rewriting good parts and introducing new
+          problems (a classic cause of oscillation).
+        </li>
+      </ul>
 
       <Quiz
         question="You’re building a support bot. Billing questions need account tools and a careful prompt; ‘how do I…’ questions just need the docs. Which workflow fits best?"
@@ -332,6 +407,12 @@ export default function Post() {
       <Callout type="tip" title="The lightweight version">
         You don’t always need a separate planner. Asking the agent to “write a short plan first, keep it as a to-do list, update it as you go”
         gets most of the benefit — that’s what coding agents like Claude Code do with their to-do lists.
+      </Callout>
+      <Callout type="info" title="Planner/executor as an API feature">
+        Anthropic’s <strong>advisor tool</strong> (beta, <code>advisor_20260301</code>) packages the “strong planner, cheap executor” split: the
+        request’s model does the work, and consults a more capable advisor model mid-generation when it needs strategy. You cap consultations
+        with <code>max_uses</code>. Worth measuring against a hand-rolled planner — see the{' '}
+        <a href="https://platform.claude.com/docs/en/agents-and-tools/tool-use/overview">tool-use docs</a>.
       </Callout>
 
       <Section id="reflection" emoji="🪞">
@@ -435,6 +516,14 @@ export default function Post() {
         agents writing code against MCP tools instead of calling them directly — loading only the tools they need and filtering data inside the
         sandbox. Their example dropped from ~150,000 tokens to ~2,000 (a 98.7% saving).
       </Callout>
+      <Callout type="pro" title="Code-as-action, without running your own sandbox">
+        The Claude API now ships this as <strong>programmatic tool calling</strong>: add the server-side code execution tool (
+        <code>code_execution_20260120</code>) and mark your own tools with <code>allowed_callers</code>. Claude writes a script that calls your
+        tools as functions; intermediate results stay in the script and only its final output enters the context. In Anthropic’s{' '}
+        <a href="https://www.anthropic.com/engineering/advanced-tool-use">Advanced tool use</a> post (Nov 2025) average tokens on complex research
+        tasks fell from 43,588 to 27,297 (−37%). Their rule of thumb: worth it for <strong>3+ dependent tool calls</strong> or large results you
+        only need a summary of.
+      </Callout>
 
       <Quiz
         question="Your agent must call a pricing API for 40 products and return the 5 cheapest. Which pattern cuts round trips the most?"
@@ -443,6 +532,172 @@ export default function Post() {
           { text: 'Tree of thoughts', why: 'There’s no search problem here — just lots of mechanical calls.' },
           { text: 'Code as action', correct: true, why: 'One snippet loops over 40 products, sorts and returns 5 — a single step in a sandbox.' },
           { text: 'Evaluator–optimizer', why: 'Nothing to iterate on; the problem is the number of calls.' },
+        ]}
+      />
+
+      {/* ───────────────────────────── PRODUCTION CONTROL ───────────────────────────── */}
+      <Section id="stopping" emoji="🚦">
+        Stopping criteria, budgets &amp; loop detection
+      </Section>
+      <p>
+        Every pattern with a loop in it — ReAct, plan-and-execute, Reflexion, evaluator–optimizer, orchestrators — shares one production problem:{' '}
+        <strong>knowing when to stop</strong>. Models are optimists. Left alone they will search “one more time”, retry the same broken call, or
+        polish forever. In the MAST study of failed multi-agent traces (see <PostLink to="multi-agent-systems" />),{' '}
+        <em>step repetition</em> (15.7%) and <em>being unaware of termination conditions</em> (12.4%) were two of the three most common failure
+        modes.
+      </p>
+      <Callout type="analogy" title="A taxi meter, not a blank cheque">
+        You’d never tell a taxi driver “drive until you find the place” with no meter running. A budget doesn’t mean you distrust the driver; it
+        means a wrong turn costs you £20, not £2,000.
+      </Callout>
+      <p>
+        One limit is never enough, because each one misses a different failure. Step counts miss the single step that reads a 200-page PDF; token
+        budgets miss a slow tool that hangs for five minutes; neither notices an agent politely calling <code>search("pricing")</code> for the
+        eighth time. So you layer them:
+      </p>
+      <BudgetGuardFlow />
+      <CodeBlock title="guarded_loop.py — six ways to stop" code={guardedLoopCode} highlight={[17, 23, 25, 31, 41, 43]} />
+      <ChatTrace
+        title="The repeat detector in action"
+        messages={[
+          { role: 'user', content: 'What did Acme Corp announce at their 2026 developer conference?' },
+          { role: 'tool_call', name: 'search', content: '{ "query": "Acme developer conference 2026 announcements" }', meta: 'step 1' },
+          { role: 'tool_result', name: 'search', content: '3 results — none mention a 2026 conference.' },
+          { role: 'tool_call', name: 'search', content: '{ "query": "Acme developer conference 2026 announcements" }', meta: 'step 2' },
+          { role: 'tool_result', name: 'search', content: '3 results — none mention a 2026 conference.' },
+          { role: 'tool_call', name: 'search', content: '{ "query": "Acme developer conference 2026 announcements" }', meta: 'step 3' },
+          { role: 'guardrail', content: 'Repeat detector: identical call #3. Returned as is_error: “Try a different approach, or answer with what you have.”' },
+          { role: 'thought', content: 'Same query, same results. Maybe the event has a different name — check their newsroom instead.' },
+          { role: 'tool_call', name: 'fetch', content: '{ "url": "https://acme.example/newsroom" }', meta: 'step 4' },
+          { role: 'final', content: 'Acme’s 2026 event was called “Acme Build”. They announced… (sources: newsroom, 2 articles).' },
+        ]}
+      />
+      <h3>Choosing the numbers</h3>
+      <ul>
+        <li>
+          <strong>Start from your traces, not from a guess.</strong> Run your eval set, look at the distribution of steps and tokens for{' '}
+          <em>successful</em> runs, and set the caps around the 95th–99th percentile. Anything above that is almost always a stuck run.
+        </li>
+        <li>
+          <strong>Budget per task type.</strong> A “what’s my order status?” route and a “research this market” route deserve very different
+          caps. Routing (above) is a natural place to attach them.
+        </li>
+        <li>
+          <strong>Tell the model about the budget.</strong> Your hard caps are invisible to the model, so it can’t pace itself — it just gets cut
+          off. Anthropic’s <strong>task budgets</strong> (beta header <code>task-budgets-2026-03-13</code>,{' '}
+          <code>output_config.task_budget</code>) give the model a token countdown for the whole agentic loop so it wraps up gracefully. Keep
+          your own hard caps as well: a task budget is advisory.
+        </li>
+        <li>
+          <strong>Stopping is an outcome, not an exception.</strong> Return <code>status: "stopped"</code>, the reason and the partial work. Log
+          it, alert on its rate, and show the user something useful. OpenAI’s{' '}
+          <a href="https://cdn.openai.com/business-guides-and-resources/a-practical-guide-to-building-agents.pdf">practical guide to building agents</a>{' '}
+          names exactly two triggers for handing over to a human: exceeding a failure threshold, and high-risk actions.
+        </li>
+      </ul>
+      <Callout type="warn" title="“Done” must be defined somewhere">
+        The most reliable stop signal is one the model doesn’t control: tests pass, the schema validates, every checklist item is ticked, the
+        record exists in the database. When you can define “done” in code, check it in code — and let the agent stop only when that check
+        passes (or a budget runs out).
+      </Callout>
+
+      <Section id="structured-control-flow" emoji="🧱">
+        Deterministic code around the LLM
+      </Section>
+      <p>
+        The most important production habit across all these patterns: <strong>let the model make judgments, let code make decisions</strong>.
+        The LLM fills in a typed form — an intent, a score, a plan, a verdict — and ordinary <code>if</code> statements act on it. Your control
+        flow then becomes testable, loggable and boring, which is exactly what you want at 3 a.m.
+      </p>
+      <CompareTable
+        columns={['Keep in code', 'Give to the LLM']}
+        rows={[
+          ['Budgets, timeouts, retries, rate limits', 'Understanding messy natural language'],
+          ['Permissions: which tools exist for this user/route', 'Choosing which allowed tool fits this request'],
+          ['Schema validation, arithmetic, date maths', 'Extracting fields from free text into a schema'],
+          ['Branching on a typed result (intent, score, passed)', 'Producing that typed result'],
+          ['State transitions: draft → approved → sent', 'Writing the draft'],
+          ['“Is it done?” checks: tests, row exists, file compiles', 'Fixing whatever made the check fail'],
+        ]}
+        caption="If you can write it as an if-statement, write it as an if-statement."
+      />
+      <h3>Routing with fallbacks, done properly</h3>
+      <p>
+        Here’s the routing workflow from earlier, rebuilt for production. The classifier returns a Pydantic object through{' '}
+        <Term tip="An API feature that constrains the model's output to match a JSON schema you provide, so the response always parses. On Claude: output_config.format, or client.messages.parse(output_format=YourModel) in the Python SDK.">structured outputs</Term>, and there are two layers of fallback: one for
+        <em> uncertain inputs</em>, one for <em>unavailable models</em>.
+      </p>
+      <CodeBlock title="routing_prod.py" code={structuredRouteCode} highlight={[12, 16, 25, 29, 30, 35, 36]} />
+      <ul>
+        <li>
+          <strong>An explicit “unsure” class.</strong> Giving the model a legal way to say “I don’t know” beats forcing it to pick the least-bad
+          label.
+        </li>
+        <li>
+          <strong>Confidence is a hint, not a probability.</strong> Self-reported confidence is poorly calibrated. Pick the threshold by running
+          the router over a few hundred labelled tickets and checking accuracy above and below it.
+        </li>
+        <li>
+          <strong>Fallback chain for models.</strong> The SDK retries 429/5xx twice by default; if that still fails, drop to the next model
+          instead of failing the request. Log every fallback — a rising rate is an incident.
+        </li>
+        <li>
+          <strong>The router never crashes the request.</strong> If classification fails entirely, the generalist route handles it.
+        </li>
+      </ul>
+      <Callout type="info" title="Why not just force a tool call?">
+        Older code often forced the model to call a <code>classify</code> tool (<code>tool_choice: {'{type: "tool"}'}</code>) to get JSON back.
+        On current models (Claude Opus 5.5, Sonnet 5.5) forced <code>tool_choice</code> of type <code>any</code>/<code>tool</code> returns a 400.
+        Use structured outputs for “give me JSON”, and <code>strict: true</code> on tool definitions when you want tool arguments to be
+        guaranteed schema-valid.
+      </Callout>
+
+      <Section id="cost-latency" emoji="⏱️">
+        Cost &amp; latency, pattern by pattern
+      </Section>
+      <p>
+        Two numbers predict most of a pattern’s bill and wait time: <strong>how many LLM calls</strong> it makes (≈ cost), and how many of those
+        calls must happen <strong>one after another</strong> (≈ latency, since parallel calls overlap). Here they are for the sketches in this
+        chapter, with their default parameters:
+      </p>
+      <ChartCard
+        title="LLM calls per task: total vs sequential"
+        subtitle="Counted from this chapter’s sketches at their default settings (chain = 3 steps, voting = 5, orchestrator = 4 workers, evaluator = 3 rounds, ReAct = 8 steps, ToT = breadth 3 × depth 3, keep 2). Illustrative, not measured."
+      >
+        <ResponsiveContainer width="100%" height={300}>
+          <BarChart data={patternCalls} barGap={2}>
+            <CartesianGrid {...gridProps} />
+            <XAxis dataKey="p" {...axisProps} interval={0} angle={-25} textAnchor="end" height={70} />
+            <YAxis {...axisProps} />
+            <Tooltip {...tooltipProps} />
+            <Legend {...legendProps} />
+            <Bar dataKey="total" name="total calls (≈ cost)" fill={SERIES[0]} radius={[4, 4, 0, 0]} />
+            <Bar dataKey="sequential" name="sequential calls (≈ latency)" fill={SERIES[1]} radius={[4, 4, 0, 0]} />
+          </BarChart>
+        </ResponsiveContainer>
+      </ChartCard>
+      <p>Three things the chart can’t show, but your bill will:</p>
+      <ul>
+        <li>
+          <strong>Loops grow quadratically.</strong> Each step of a ReAct loop re-sends everything before it, so an <em>n</em>-step run pays for
+          roughly <em>n²/2</em> steps’ worth of history. Prompt caching turns most of that into cache reads at a fraction of the price (a twentieth, on Sonnet 5.5) — it is the
+          single biggest cost lever for agents (see <PostLink to="optimization" />).
+        </li>
+        <li>
+          <strong>Parallelism trades money for time.</strong> Voting and sectioning are as fast as a single call but cost <em>N</em>×. Great for a
+          user waiting on a screen; wasteful for an overnight batch job (where the Batch API’s 50% discount is the better lever).
+        </li>
+        <li>
+          <strong>Reasoning effort is a per-call multiplier.</strong> The same pattern at <code>effort: "low"</code> vs <code>"high"</code> can
+          differ several-fold in output tokens. Tune effort per route before you change the architecture.
+        </li>
+      </ul>
+      <StatRow
+        stats={[
+          { value: '≈ n²/2', label: 'history re-sent in an n-step loop', hint: 'without caching' },
+          { value: '0.05×', label: 'price of a cache read', hint: 'Sonnet 5.5: $0.10 vs $2 per MTok' },
+          { value: 'N×', label: 'cost of N-way voting', hint: 'same latency as 1 call' },
+          { value: '−50%', label: 'Batch API discount', hint: 'when nobody is waiting' },
         ]}
       />
 
@@ -529,6 +784,26 @@ export default function Post() {
         <em>code as actions</em>, <em>reflect</em> on failing tests, and pause at a <em>human checkpoint</em> before pushing. Each pattern solves
         one specific problem — add it when you have that problem.
       </Callout>
+      <h3>From symptom to pattern</h3>
+      <p>
+        The ladder tells you where to start. Once you have a baseline and an eval, read your failures and let <em>them</em> choose the next
+        pattern:
+      </p>
+      <CompareTable
+        columns={['What you see in traces / evals', 'Likely cause', 'Reach for…']}
+        rows={[
+          ['One prompt handles 5 request types, and fixing one breaks another', 'Too many jobs in one prompt', 'Routing'],
+          ['Long outputs drift off-spec halfway through', 'Task too big for one call', 'Prompt chaining with gates'],
+          ['Answers are “almost right” and a human could say what’s wrong', 'No feedback loop', 'Evaluator–optimizer (code checks first)'],
+          ['The agent forgets step 2 by step 12', 'No persistent plan', 'Plan-and-execute or a to-do list tool'],
+          ['Dozens of tiny tool round trips, huge intermediate results', 'Wrong action granularity', 'Code as action / programmatic tool calling'],
+          ['The agent repeats itself or never finishes', 'Missing stop criteria', 'Budgets + loop detection (not a new pattern!)'],
+          ['Context overflows reading many sources', 'One window doing everything', 'Orchestrator–workers (sub-agents compress)'],
+          ['Wrong action is expensive or irreversible', 'Unchecked writes', 'Human checkpoint on that tool only'],
+          ['Flaky yes/no decisions on high-stakes inputs', 'Sampling noise', 'Voting (or a stronger model first)'],
+        ]}
+        caption="Diagnose first. Half the rows are fixed by a better tool description or prompt before any new pattern is needed."
+      />
 
       <Section id="simplest-thing" emoji="🪶">
         Start with the simplest thing that works
@@ -562,14 +837,86 @@ export default function Post() {
         </ul>
       </Reveal>
 
+      <Quiz
+        question="Your ReAct agent usually finishes in 4–6 steps, but 3% of runs hit 40 steps and cost 20× more. What’s the best first fix?"
+        options={[
+          { text: 'Switch to a multi-agent design', why: 'More agents means more loops to get stuck in. The problem is missing stop criteria.' },
+          { text: 'Add a step cap near the p99 of successful runs, a token budget and a repeat detector, and return a partial result when they trip', correct: true, why: 'Yes — layered tripwires, set from real traces, with graceful degradation instead of a crash.' },
+          { text: 'Raise max_tokens so the model can think longer', why: 'max_tokens limits one reply, not the number of loop iterations.' },
+          { text: 'Lower the temperature', why: 'Current models don’t take sampling parameters, and randomness isn’t the cause of a stuck loop.' },
+        ]}
+      />
+
+      <Section id="production-checklist" emoji="✅">
+        Production best practices
+      </Section>
+      <p>Whatever patterns you stack, these rules apply to all of them. Use it as a review checklist before anything ships.</p>
+      <BestPractices
+        groups={[
+          {
+            label: 'Choosing a pattern',
+            icon: '🧭',
+            items: [
+              { level: 'must', title: 'Build a single-call baseline and an eval first', detail: <>Every extra rung must beat the baseline on <em>your</em> tasks. No baseline, no way to know whether the agent helped. See <PostLink to="evaluation" />.</> },
+              { level: 'do', title: 'Prefer workflows when you can draw the flowchart', detail: 'Code-decided steps are cheaper, faster and testable. Use an agent loop only for the parts whose steps you genuinely can’t predict.' },
+              { level: 'do', title: 'Justify each pattern by the failure it fixes', detail: 'Write it down: “routing because billing and how-to need different tools; evaluator because tone failures were 18% of errors.” Remove patterns that no longer earn their cost.' },
+              { level: 'avoid', title: 'Avoid multi-agent as a starting point', detail: <>It multiplies tokens (~15× chat in Anthropic’s data) and failure modes. Earn it with evidence; see <PostLink to="multi-agent-systems" />.</> },
+            ],
+          },
+          {
+            label: 'Control flow & stopping',
+            icon: '🚦',
+            items: [
+              { level: 'must', title: 'Layer your stop conditions', detail: 'Max steps, a token/$ budget, a wall-clock deadline and loop detection — each catches a failure the others miss. Set them from the p95–p99 of successful runs.' },
+              { level: 'must', title: 'Return partial results with a reason when a budget trips', detail: 'status: "stopped", reason, partial work. Alert on the stop rate; a spike is a regression.' },
+              { level: 'must', title: 'Make decisions in code on typed model output', detail: 'Structured outputs for routes, plans and verdicts (output_config.format / messages.parse). Branch on enums and booleans, never on substrings like startswith("PASS").' },
+              { level: 'do', title: 'Give every classifier an “unsure” option and a fallback branch', detail: 'Low confidence → generalist or human. Calibrate the threshold on labelled data; self-reported confidence is only a hint.' },
+              { level: 'do', title: 'Fail over between models on 429/529', detail: 'After the SDK’s own retries, drop to the next model in a fallback chain and log it. A rising fallback rate is an incident signal.' },
+              { level: 'avoid', title: 'Avoid parsing free text for control flow', detail: 'Text-parsed ReAct (“Action: …”) and label-parsing routers break on punctuation. Native tool calls and schemas exist — use them.' },
+            ],
+          },
+          {
+            label: 'Quality loops',
+            icon: '🔁',
+            items: [
+              { level: 'must', title: 'Cap every loop: rounds, retries, re-plans', detail: 'Evaluator–optimizer, Reflexion and plan-and-execute all need a max-rounds limit and plateau detection (“score didn’t improve → stop”).' },
+              { level: 'do', title: 'Use external signals before LLM judges', detail: 'Tests, compilers, schema validation, word counts. An LLM grading its own work tends to approve it.' },
+              { level: 'do', title: 'Keep the best attempt, not the last one', detail: 'Revisions can make things worse. Track the best-scoring candidate and return it if the loop runs out.' },
+              { level: 'do', title: 'Validate orchestrator plans in code', detail: 'Cap subtask count, reject duplicates and unknown tools before spending money on workers.' },
+            ],
+          },
+          {
+            label: 'Cost & latency',
+            icon: '💸',
+            items: [
+              { level: 'must', title: 'Enable prompt caching on every loop', detail: <>Loops re-send their history every step; caching makes the repeated prefix ~20× cheaper on Sonnet 5.5. See <PostLink to="optimization" />.</> },
+              { level: 'do', title: 'Right-size the model and effort per route', detail: 'Haiku-class models for routing and simple branches, stronger models for planning and synthesis; tune effort per route before changing architecture.' },
+              { level: 'do', title: 'Collapse chatty tool sequences into code', detail: 'Programmatic tool calling or a sandboxed CodeAct step for 3+ dependent calls or big intermediate data.' },
+              { level: 'avoid', title: 'Avoid parallel fan-out without a concurrency limit', detail: 'Rate limits are per organisation and per minute. A semaphore and per-call timeouts keep one big request from starving everyone else.' },
+            ],
+          },
+          {
+            label: 'Safety & operations',
+            icon: '🛡️',
+            items: [
+              { level: 'must', title: 'Gate irreversible actions by risk, not everything', detail: <>Read-only tools run freely; writes get a checkpoint; dangerous ones don’t exist. See <PostLink to="security-and-guardrails" />.</> },
+              { level: 'must', title: 'Sandbox any model-written code', detail: 'CodeAct and similar patterns need an isolated runtime with no secrets, network allow-lists and resource limits — or a hosted code execution tool.' },
+              { level: 'do', title: 'Trace the pattern, not just the calls', detail: <>Log the route chosen, the plan, each round’s score and why the loop stopped. That’s how you debug “was it the router or the worker?” See <PostLink to="observability" />.</> },
+            ],
+          },
+        ]}
+      />
+
       <KeyTakeaways
         items={[
           'Workflows = your code decides the steps; agents = the model decides. Prefer workflows whenever you can draw the flowchart.',
           'Five workflow patterns: prompt chaining (with gates), routing, parallelization (sectioning & voting), orchestrator–workers, evaluator–optimizer.',
           'ReAct (Thought → Action → Observation) is the core agent loop — native tool calling implements it directly.',
           'Plan-and-execute keeps long tasks on track; Reflexion learns from failures when there is a real success signal; tree search explores alternatives.',
-          'Human checkpoints guard irreversible actions; code-as-action collapses many tool calls into one sandboxed snippet.',
-          'Climb the complexity ladder one rung at a time, and only when evals show you need to.',
+          'Human checkpoints guard irreversible actions; code-as-action (or programmatic tool calling) collapses many tool calls into one sandboxed step.',
+          'Every loop needs layered stop conditions — steps, tokens, time, repeat detection — and must degrade to a partial result, not a crash.',
+          'Let the model fill in typed forms (structured outputs); let plain code make the decisions, with fallbacks for unsure inputs and unavailable models.',
+          'Cost ≈ total calls, latency ≈ sequential calls, and loops grow quadratically without prompt caching. Climb the ladder only when evals say so.',
         ]}
       />
 
@@ -583,7 +930,23 @@ export default function Post() {
           <a href="https://www.anthropic.com/engineering/writing-tools-for-agents">Anthropic — Writing effective tools for agents</a>
         </li>
         <li>
-          <a href="https://www.anthropic.com/engineering/code-execution-with-mcp">Anthropic — Code execution with MCP</a>
+          <a href="https://www.anthropic.com/engineering/code-execution-with-mcp">Anthropic — Code execution with MCP</a> and{' '}
+          <a href="https://www.anthropic.com/engineering/advanced-tool-use">Advanced tool use</a> (tool search, programmatic tool calling)
+        </li>
+        <li>
+          <a href="https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents">Anthropic — Effective context engineering for AI agents</a>
+        </li>
+        <li>
+          <a href="https://cdn.openai.com/business-guides-and-resources/a-practical-guide-to-building-agents.pdf">OpenAI — A practical guide to building agents</a>{' '}
+          (single vs multi-agent, guardrails, human intervention triggers)
+        </li>
+        <li>
+          <a href="https://platform.claude.com/docs/en/build-with-claude/structured-outputs">Anthropic docs — Structured outputs</a> (typed
+          routes, plans and verdicts)
+        </li>
+        <li>
+          <a href="https://arxiv.org/abs/2503.13657">Cemri et al. — Why Do Multi-Agent LLM Systems Fail?</a> (step repetition and missing
+          termination conditions as top failure modes)
         </li>
         <li>
           <a href="https://arxiv.org/abs/2210.03629">ReAct</a> · <a href="https://arxiv.org/abs/2303.11366">Reflexion</a> ·{' '}

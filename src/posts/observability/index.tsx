@@ -1,4 +1,5 @@
 import {
+  BestPractices,
   Callout,
   CardGrid,
   ChatTrace,
@@ -20,9 +21,20 @@ import {
   Tabs,
   Term,
 } from '@/kit'
-import { CostChart, ErrorChart, LatencyChart, LoopChart } from './charts'
-import { AUTO_PY, COLLECTOR_YAML, FEEDBACK_PY, LANGFUSE_OTLP, LANGFUSE_PY, OTEL_PY } from './code'
-import { PipelineFlow, SessionScene, SpanStackScene, WaterfallFlow } from './scenes'
+import { BudgetChart, ContextChart, CostChart, ErrorChart, LatencyChart, LoopChart } from './charts'
+import {
+  AUTO_PY,
+  COLLECTOR_YAML,
+  CONTEXT_PY,
+  FEEDBACK_PY,
+  LANGFUSE_OTLP,
+  LANGFUSE_PY,
+  MCP_TRACE_JSON,
+  OTEL_PY,
+  PROPAGATE_PY,
+  SAMPLING_ENV,
+} from './code'
+import { DistributedScene, PipelineFlow, SessionScene, SpanStackScene, WaterfallFlow } from './scenes'
 
 export default function Post() {
   return (
@@ -117,6 +129,13 @@ export default function Post() {
         Put <code>service.version</code>, the prompt version and the model on every trace. The most common observability question after a deploy is
         “did things get worse since v1.4.2?” — and you can only answer it if the version is on the data.
       </Callout>
+      <Callout type="tip" title="Three fields people forget">
+        <ul>
+          <li><strong>Time to first token</strong> on streaming calls — it’s what users perceive as “speed”, and it can regress while total duration doesn’t.</li>
+          <li><strong>Reasoning / thinking tokens</strong> and the effort or budget setting — they’re billed as output and can dominate cost on hard tasks (see <PostLink to="reasoning-models" />).</li>
+          <li><strong>Retries and fallbacks</strong> — which model actually answered after a 429 fail-over, and how many attempts it took. Otherwise your cost and quality numbers mix two models.</li>
+        </ul>
+      </Callout>
 
       {/* ------------------------------------------------------------------ */}
       <Section id="opentelemetry" emoji="📡">
@@ -204,6 +223,89 @@ export default function Post() {
       <Callout type="tip" title="Use BatchSpanProcessor, and flush on exit">
         Exporting spans synchronously adds latency to every call. The batch processor sends them in the background. In short-lived scripts, Lambdas
         and eval runs, call <code>provider.force_flush()</code> (or <code>langfuse.flush()</code>) before exiting or you’ll lose the last spans.
+      </Callout>
+
+      {/* ------------------------------------------------------------------ */}
+      <Section id="context-observability" emoji="🪟">
+        Watch the context window (and your tool catalogue)
+      </Section>
+      <p>
+        Token counts per call tell you <em>how much</em> you sent. They don’t tell you <em>what</em>. And “what” is where the silent cost and
+        quality problems live: a new MCP server that adds 20K tokens of tool schemas to every call, conversation history that grows without
+        limit, a prompt edit that breaks prompt caching. You find these only if you log the context breakdown:
+      </p>
+      <ContextChart />
+      <p>
+        In this example, tool definitions were <strong>over four-fifths of every call</strong>. Nobody wrote them into the prompt on purpose — they
+        arrived with the MCP servers. The fix is to{' '}
+        <Term tip="Keep only a few always-used tools in context and let the model search for the rest on demand (e.g. Anthropic's Tool Search Tool with defer_loading: true; the Claude Agent SDK can switch it on automatically when tool definitions exceed a share of the context).">
+          lazy-load tools
+        </Term>{' '}
+        (see <PostLink to="tools-and-mcp" />), trim history (<PostLink to="prompt-and-context-engineering" />), and then use the same telemetry
+        to prove the fix worked — and to catch the next regression.
+      </p>
+      <CompareTable
+        columns={['Signal', 'Log it as', 'Alert / look when…']}
+        rows={[
+          [<strong>Tool-definition tokens</strong>, <code>app.context.tool_def_tokens</code>, 'It jumps after a deploy (someone added an MCP server) or exceeds ~10% of the window'],
+          [<strong>Tools loaded vs discovered</strong>, <>count of tools in context; deferred tools pulled in by tool search</>, 'Same deferred tool is loaded on most calls → make it always-loaded'],
+          [<strong>Cache hit ratio</strong>, <><code>gen_ai.usage.cache_read.input_tokens</code> ÷ total input</>, 'Drops after a prompt or tool-order change (a cache-breaking edit)'],
+          [<strong>Context utilisation</strong>, 'input tokens ÷ context window', 'p95 above ~70%: compaction is coming and quality often degrades first'],
+          [<strong>History / retrieved tokens</strong>, <><code>app.context.history_tokens</code>, <code>retrieved_tokens</code></>, 'Growing per turn without bound; retrieval returning 20 chunks when 5 would do'],
+          [<strong>Cost per call and per task</strong>, <code>app.cost.usd</code>, 'Computed at write time with the model’s price, so dashboards don’t need a price table'],
+        ]}
+        caption="app.* names are your own namespace — the GenAI semantic conventions don’t (yet) standardise a context breakdown. Keep the names stable across services."
+      />
+      <CodeBlock code={CONTEXT_PY} lang="python" title="context_telemetry.py" />
+      <Callout type="warn" title="Sum the right token fields">
+        Providers report cached tokens differently. Anthropic’s <code>usage.input_tokens</code> excludes cache reads and writes (they come as
+        separate fields), while the OTel convention expects <code>gen_ai.usage.input_tokens</code> to be the total. Normalise once, in one helper,
+        or your cost dashboards will disagree with your invoice.
+      </Callout>
+
+      {/* ------------------------------------------------------------------ */}
+      <Section id="distributed" emoji="🕸️">
+        One trace across MCP servers, sub-agents and queues
+      </Section>
+      <p>
+        A real agent isn’t one process. Tool calls go to MCP servers, orchestrators hand work to sub-agents, long jobs go through queues. If each
+        hop starts its own trace, you get five disconnected fragments and no story. The fix is{' '}
+        <Term tip="Passing the trace id and parent span id from one process to the next (W3C Trace Context: the traceparent header), so spans created on the other side join the same trace.">
+          context propagation
+        </Term>
+        : every outgoing call carries the W3C <code>traceparent</code>, and the receiver continues the same trace.
+      </p>
+      <Figure caption="Three processes, one trace. The agent puts traceparent in the MCP request’s _meta; the MCP server continues the trace and passes it on as an ordinary HTTP header.">
+        <DistributedScene />
+      </Figure>
+      <p>
+        For MCP this is now standardised: <a href="https://modelcontextprotocol.io/seps/414-request-meta" target="_blank" rel="noreferrer">SEP-414</a>{' '}
+        puts <code>traceparent</code>, <code>tracestate</code> and <code>baggage</code> inside <code>params._meta</code>, and the OTel GenAI
+        conventions define MCP spans (named like <code>tools/call get_order</code>, with <code>mcp.method.name</code>).
+      </p>
+      <CodeTabs
+        tabs={[
+          { label: 'On the wire', lang: 'json', code: MCP_TRACE_JSON, title: 'tools/call request' },
+          { label: 'inject / extract', lang: 'python', code: PROPAGATE_PY, title: 'propagate.py' },
+        ]}
+      />
+      <CardGrid cols={3}>
+        <InfoCard icon="🔌" title="MCP servers" color="blue">
+          Client span <code>tools/call &lt;tool&gt;</code> on the agent side, server span on the MCP side, joined by <code>_meta.traceparent</code>.
+          Now a slow tool is visibly the server’s fault — or the network’s.
+        </InfoCard>
+        <InfoCard icon="👥" title="Sub-agents" color="accent">
+          Each sub-agent run is a child <code>invoke_agent</code> span with its own <code>gen_ai.agent.name</code>. Roll up tokens and cost per
+          sub-agent to find the expensive one. See <PostLink to="multi-agent-systems" />.
+        </InfoCard>
+        <InfoCard icon="📬" title="Queues & async jobs" color="orange">
+          Put the context in message headers. For work that runs much later, start a new trace with a <strong>span link</strong> back to the
+          request, so one trace doesn’t stay “open” for an hour.
+        </InfoCard>
+      </CardGrid>
+      <Callout type="danger" title="Don’t trust baggage from outside">
+        <code>baggage</code> and <code>tracestate</code> are plain text that any caller can set. Never put secrets or PII in them, and never use
+        incoming baggage for authorization decisions. Third-party MCP servers will see whatever you propagate.
       </Callout>
 
       {/* ------------------------------------------------------------------ */}
@@ -335,6 +437,36 @@ export default function Post() {
         — the on-call engineer’s first click should be into a real failing run.
       </Callout>
 
+      <h3>From alerts to SLOs and error budgets</h3>
+      <p>
+        Threshold alerts get noisy fast. Mature teams define a few{' '}
+        <Term tip="Service Level Objective: a target for a measurable indicator (SLI) over a window, e.g. '97% of tasks succeed over 30 days'. The allowed failures (3%) are the error budget.">
+          SLOs
+        </Term>{' '}
+        — promises about what users experience — and alert on how fast they’re burning the{' '}
+        <Term tip="The amount of failure an SLO allows in its window (e.g. 3% of tasks over 30 days). Burning it faster than planned is what you alert on.">
+          error budget
+        </Term>
+        . For agents, “success” has to include quality, not just HTTP 200s:
+      </p>
+      <CompareTable
+        columns={['SLI (what you measure)', 'Example SLO (30 days)', 'Measured from']}
+        rows={[
+          ['Task success rate', '≥ 97% of runs not failed by online judges, errors or max_steps', 'Root spans + online-eval scores'],
+          ['End-to-end latency', 'p95 ≤ 20 s; time-to-first-token p95 ≤ 2 s', 'invoke_agent duration; first chat span'],
+          ['Tool reliability', '≥ 99% of tool calls succeed (per critical tool)', 'execute_tool spans, error.type'],
+          ['Cost per task', 'p95 ≤ $0.08', 'app.cost.usd summed per trace'],
+          ['Safety', '0 confirmed policy violations; guardrail blocks reviewed within 24 h', 'Guardrail spans + review queue'],
+        ]}
+        caption="Illustrative targets. Set yours from a few weeks of baseline data and what users actually tolerate."
+      />
+      <BudgetChart />
+      <p>
+        Alert on <strong>burn rate</strong>, using two windows: a fast burn (e.g. 2% of the monthly budget in 1 hour) pages someone; a slow burn
+        (e.g. 10% in 3 days) opens a ticket. This is the multi-window approach from Google’s SRE workbook, and it works just as well for
+        “judge-failed tasks” as for 500s.
+      </p>
+
       {/* ------------------------------------------------------------------ */}
       <Section id="privacy" emoji="🔒">
         PII, redaction, sampling & retention
@@ -363,6 +495,43 @@ export default function Post() {
         API keys, auth headers and tokens often sneak into tool arguments and error messages. Redact them by pattern, and never put credentials in
         span attributes on purpose. Use pseudonymous user ids (a salted hash), not emails.
       </Callout>
+
+      <h3>Head vs tail sampling</h3>
+      <p>
+        At scale, storing every span of every run gets expensive — agent traces are big (prompts, tool results, retrieved docs). Sampling decides
+        which traces to keep. There are two places to decide:
+      </p>
+      <CompareTable
+        columns={['', 'Head sampling', 'Tail sampling']}
+        rows={[
+          ['Decides', 'At the start of the trace, in the SDK', 'After the trace completes, in the Collector'],
+          ['Can keep “all errors”?', 'No — it doesn’t know yet', 'Yes: errors, slow runs, 👎, specific users or versions'],
+          ['Cost', 'Cheapest: unsampled spans are never created/sent', 'Every span is sent to the Collector and buffered'],
+          ['Gotcha', 'Must be parent-based so sub-spans and remote services agree', 'All spans of a trace must reach the SAME Collector instance (route by trace id with a load-balancing exporter)'],
+          ['Use for', 'Very high-volume, low-value traffic', 'Agents: the interesting runs are rare and you can’t predict them'],
+        ]}
+      />
+      <CodeBlock code={SAMPLING_ENV} lang="bash" title="head sampling via environment variables" />
+      <Callout type="pro" title="Sample traces, never metrics or feedback">
+        Compute metrics (latency histograms, token counters, cost) <em>before</em> sampling, or your dashboards will be off by the sample rate.
+        And when a user gives 👎 or support asks about a run, that trace must exist. Feedback usually arrives <em>after</em> the sampling
+        decision, so either keep every trace for a short window in cheap storage (object storage in the pipeline above) before sampling the
+        long-term copy, or sample only the expensive content and keep lightweight metadata for every run. Set the tail-sampling{' '}
+        <code>decision_wait</code> longer than your longest agent run.
+      </Callout>
+
+      <h3>Retention, access & compliance</h3>
+      <CompareTable
+        columns={['Requirement', 'What it means for traces']}
+        rows={[
+          [<strong>GDPR / privacy law</strong>, 'Data minimisation, purpose limitation and erasure on request: index traces by pseudonymous user id so you can find and delete them; keep content retention short.'],
+          [<strong>EU AI Act (high-risk systems)</strong>, <>Art. 12 requires automatic event logging over the system’s lifetime; Art. 19 / 26 require providers and deployers to keep those logs for <strong>at least six months</strong>. Check whether your use case is high-risk and the current application dates.</>],
+          [<strong>Sector rules</strong>, 'Finance, health and others often require longer retention or stricter access (audit trails, HIPAA, SOC 2 controls). Legal, not engineering, sets these numbers.'],
+          [<strong>Access control</strong>, 'Trace content is production user data: role-based access, audit who viewed what, mask content for most roles, encrypt at rest.'],
+          [<strong>Data residency</strong>, 'Self-host or choose the region of your observability vendor to match where user data may live.'],
+        ]}
+        caption="Not legal advice. Tiered retention resolves most tension: short for raw content, longer for redacted metadata and scores, longest for aggregates and audit events."
+      />
 
       {/* ------------------------------------------------------------------ */}
       <Section id="sessions" emoji="🧶">
@@ -399,6 +568,11 @@ export default function Post() {
         ]}
         caption="Most platforms (Langfuse, LangSmith, Phoenix, Braintrust, Datadog) let you configure online evaluators that run on incoming traces."
       />
+      <Callout type="tip" title="Trace your eval runs too">
+        Run offline evals with the same instrumentation, tagged <code>deployment.environment.name=eval</code> and the experiment id. Then a failing
+        eval trial opens in the same waterfall UI as a production incident, and you can compare tokens, tool calls and latency between eval and
+        prod for the same task.
+      </Callout>
       <Reveal title="Go deeper: traces as eval datasets">
         <p>
           A trace already contains the exact input, the tools available, and the output. That makes it a perfect seed for a test case: copy the
@@ -421,14 +595,79 @@ export default function Post() {
         ]}
       />
 
+      {/* ------------------------------------------------------------------ */}
+      <Section id="production-checklist" emoji="✅">
+        Production best practices
+      </Section>
+      <BestPractices
+        groups={[
+          {
+            label: 'Instrumentation',
+            icon: '📡',
+            items: [
+              { level: 'must', title: 'One trace per run, one span per LLM call, tool call and retrieval', detail: <>Root <code>invoke_agent</code> span; children for every step; record exceptions and set span status on failure.</> },
+              { level: 'must', title: 'Instrument with OpenTelemetry + GenAI semantic conventions', detail: <>Vendor-neutral, switch backends by changing an endpoint. Conventions are still “Development”: pin instrumentation versions and re-check names on upgrade.</> },
+              { level: 'must', title: 'Tag every trace with version, prompt version, model, session and pseudonymous user', detail: <>Without them you can’t answer “did v1.4.2 make it worse?” or replay a conversation.</> },
+              { level: 'do', title: 'Log the tokens that matter: input, output, cache read/write, reasoning; plus TTFT', detail: <>Normalise provider fields in one helper so cost matches your invoice.</> },
+              { level: 'do', title: 'Add “debug-the-data” attributes on tool spans', detail: <>Source, cache hit and age, row counts, upstream request ids — what you’d need if the tool returned wrong data.</> },
+              { level: 'do', title: 'Export asynchronously and flush on exit', detail: <><code>BatchSpanProcessor</code>; <code>force_flush()</code> in Lambdas, scripts and eval runs. Telemetry failures must never fail the request.</> },
+            ],
+          },
+          {
+            label: 'Context & cost',
+            icon: '🪟',
+            items: [
+              {
+                level: 'must',
+                title: 'Log the context breakdown, especially tool-definition tokens',
+                detail: <>System, tools, history, retrieved, user. A new MCP server can silently add tens of thousands of tokens per call — lazy-load tools when it does (<PostLink to="tools-and-mcp" />).</>,
+              },
+              { level: 'do', title: 'Watch cache hit ratio after every prompt or tool change', detail: <>A reordered tool list or a timestamp in the system prompt can break prompt caching and raise cost overnight (<PostLink to="optimization" />).</> },
+              { level: 'do', title: 'Compute cost per span at write time and roll up per task, tenant and feature', detail: <>Dashboards and budgets per customer become simple group-bys.</> },
+            ],
+          },
+          {
+            label: 'Distributed tracing',
+            icon: '🕸️',
+            items: [
+              { level: 'must', title: 'Propagate trace context across every hop', detail: <>W3C <code>traceparent</code> over HTTP, <code>params._meta</code> for MCP (SEP-414), message headers for queues; span links for long async jobs.</> },
+              { level: 'avoid', title: 'Putting secrets or PII in baggage', detail: <>Baggage travels to every downstream service, including third-party MCP servers.</> },
+            ],
+          },
+          {
+            label: 'Privacy & retention',
+            icon: '🔒',
+            items: [
+              { level: 'must', title: 'Capture prompt/output content deliberately, and redact centrally', detail: <>Content capture is opt-in by design; scrub emails, cards, phones and secrets in the SDK or Collector before data leaves your network.</> },
+              { level: 'must', title: 'Tiered retention with deletion by user id', detail: <>Short for raw content, longer for metadata and scores; meet legal minimums (e.g. ≥6 months of logs for EU AI Act high-risk systems) and erasure requests.</> },
+              { level: 'do', title: 'Lock down the trace store like a production database', detail: <>Role-based access, masked content by default, audit logs, encryption, region choice.</> },
+              { level: 'avoid', title: 'Logging API keys, auth headers or raw emails', detail: <>Redact by pattern, and use salted-hash user ids.</> },
+            ],
+          },
+          {
+            label: 'Sampling, alerting & the loop',
+            icon: '🚨',
+            items: [
+              { level: 'do', title: 'Tail-sample: keep 100% of errors and slow runs, a slice of the rest', detail: <>Route spans by trace id to one Collector; compute metrics before sampling; keep a short full-fidelity window so late 👎 feedback still finds its trace.</> },
+              { level: 'must', title: 'Define SLOs that include quality, and alert on burn rate', detail: <>Task success (from online judges), p95 latency, tool reliability, cost per task — fast-burn pages, slow-burn tickets, each alert linking example traces.</> },
+              { level: 'must', title: 'Store user feedback as scores on the trace id', detail: <>Explicit 👍/👎 plus implicit signals (rephrase, abandon, escalate) — then read the 👎 traces weekly.</> },
+              { level: 'do', title: 'Close the loop into evals', detail: <>Online judges on sampled traces, and one click from a bad trace to a regression task (<PostLink to="evaluation" />).</> },
+              { level: 'avoid', title: 'Dashboards nobody owns', detail: <>Every panel and alert has an owner and a runbook; delete the ones nobody acts on.</> },
+            ],
+          },
+        ]}
+      />
+
       <KeyTakeaways
         items={[
           'A trace is one run; spans are its timed, nested steps. Waterfalls show where time, tokens and errors go.',
           'Record on every LLM call: model, tokens (incl. cache), duration, finish reason. On every tool call: name, args, status, error.type, plus attributes you’ll need when the data is wrong.',
           'Use OpenTelemetry + the GenAI semantic conventions (or OpenInference) so you can switch backends freely. The conventions are still in Development — pin versions.',
+          'Log what fills the context window — especially tool-definition tokens and cache hit ratio — so MCP bloat and cache-breaking edits show up the day they ship.',
+          'Propagate trace context across MCP servers (params._meta, SEP-414), sub-agents and queues so one run is one trace.',
           'Four core dashboards: latency p50/p95, cost per task, error & tool-failure rates, loop-length distribution — plus quality scores by version.',
-          'Alert on rates vs baselines, link example traces, and keep alerts actionable.',
-          'Prompts & outputs contain PII: capture content deliberately, redact centrally, tail-sample, and set retention tiers.',
+          'Define SLOs that include quality (task success from online judges), alert on error-budget burn rate, and link example traces in every alert.',
+          'Prompts & outputs contain PII: capture content deliberately, redact centrally, tail-sample (never sample metrics or feedback), and set retention tiers that meet legal minimums.',
           'Sessions + feedback scores on trace_id turn observability into online evaluation — and feed the eval flywheel.',
         ]}
       />
@@ -456,6 +695,24 @@ export default function Post() {
           <a href="https://weave-docs.wandb.ai/" target="_blank" rel="noreferrer">W&B Weave</a> ·{' '}
           <a href="https://logfire.pydantic.dev/docs/" target="_blank" rel="noreferrer">Pydantic Logfire</a> ·{' '}
           <a href="https://docs.helicone.ai/" target="_blank" rel="noreferrer">Helicone</a>
+        </li>
+        <li>
+          <a href="https://modelcontextprotocol.io/seps/414-request-meta" target="_blank" rel="noreferrer">MCP SEP-414 — trace context in _meta</a> ·{' '}
+          <a href="https://opentelemetry.io/docs/specs/semconv/gen-ai/" target="_blank" rel="noreferrer">OTel GenAI conventions (incl. MCP spans)</a> ·{' '}
+          <a href="https://www.w3.org/TR/trace-context/" target="_blank" rel="noreferrer">W3C Trace Context</a>
+        </li>
+        <li>
+          <a href="https://www.anthropic.com/engineering/advanced-tool-use" target="_blank" rel="noreferrer">Anthropic — Introducing advanced tool use</a> ·{' '}
+          <a href="https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool" target="_blank" rel="noreferrer">Tool search tool</a> ·{' '}
+          <a href="https://platform.claude.com/docs/en/build-with-claude/token-counting" target="_blank" rel="noreferrer">Token counting</a>
+        </li>
+        <li>
+          <a href="https://opentelemetry.io/docs/concepts/sampling/" target="_blank" rel="noreferrer">OTel sampling concepts</a> ·{' '}
+          <a href="https://sre.google/workbook/alerting-on-slos/" target="_blank" rel="noreferrer">Google SRE workbook — Alerting on SLOs</a>
+        </li>
+        <li>
+          <a href="https://artificialintelligenceact.eu/article/12/" target="_blank" rel="noreferrer">EU AI Act Art. 12 (record-keeping)</a> ·{' '}
+          <a href="https://artificialintelligenceact.eu/article/19/" target="_blank" rel="noreferrer">Art. 19 (automatically generated logs)</a>
         </li>
         <li>
           <a href="https://developers.openai.com/api/docs/guides/trace-grading" target="_blank" rel="noreferrer">OpenAI — Trace grading</a> ·{' '}

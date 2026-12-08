@@ -1,4 +1,4 @@
-import { FlowPlayer, IsoAgent, IsoBlock, IsoConnector, IsoDocs, IsoLabel, IsoOrb, IsoPlatform, IsoScene, IsoText } from '@/kit'
+import { Figure, FlowPlayer, IsoAgent, IsoBlock, IsoConnector, IsoDocs, IsoLabel, IsoOrb, IsoPlatform, IsoScene, IsoText } from '@/kit'
 
 /* -------------------------------------------------------------------------- */
 /*  1. Everything the model sees on one call                                  */
@@ -147,5 +147,95 @@ export function LongHorizonFlow() {
         </IsoScene>
       )}
     </FlowPlayer>
+  )
+}
+
+/* -------------------------------------------------------------------------- */
+/*  4. Agent Skills: three levels of progressive disclosure                   */
+/* -------------------------------------------------------------------------- */
+export function SkillsFlow() {
+  const steps = [
+    {
+      title: 'Level 1 — only the menu is loaded',
+      body: 'At startup, just the name + description of every installed skill goes into the system prompt — a few dozen tokens each. Fifty skills cost less than one long document. (Token counts in the labels are illustrative.)',
+      active: ['agent', 'window', 'meta'],
+    },
+    {
+      title: 'Level 2 — a matching task triggers one SKILL.md',
+      body: 'The user asks to fill in a PDF form. The model sees that the pdf-processing description matches, and reads that skill’s SKILL.md (the instructions) into context — and only that one.',
+      active: ['agent', 'window', 'skill1', 'c1'],
+    },
+    {
+      title: 'Level 3 — extra files only when needed',
+      body: 'SKILL.md says “for forms, see FORMS.md”. The model reads FORMS.md now; the REFERENCE.md next to it stays on disk because this task doesn’t need it.',
+      active: ['window', 'forms', 'c2'],
+    },
+    {
+      title: 'Scripts run — their code never enters context',
+      body: 'The skill ships fill_form.py. The agent runs it in a sandbox; only the script’s short output (“12 fields filled ✓”) is added to the context.',
+      active: ['agent', 'script', 'c3'],
+    },
+    {
+      title: 'Everything else costs zero tokens',
+      body: 'The other skills (and their reference files, data and scripts) sit on the filesystem, ready but unread. That is progressive disclosure: an effectively unbounded library behind a tiny menu.',
+      active: ['skill2', 'skill3', 'window'],
+    },
+  ]
+  const tokens = ['menu: ~50 tokens per skill', 'context: +~1.5K (SKILL.md)', 'context: +~2K (FORMS.md)', 'context: +60 (script output)', 'other skills: 0 tokens']
+  return (
+    <FlowPlayer title="🎓 Agent Skills: progressive disclosure in three levels" steps={steps}>
+      {({ isActive, isDim, step }) => (
+        <IsoScene unit={38} maxHeight={420} fitKey={step} label="An agent with a context window loading skill metadata, then one SKILL.md, then one reference file, and running a script">
+          <IsoPlatform x={-0.4} y={-0.4} w={11.6} d={6.4} />
+          <IsoPlatform x={7.2} y={-6.8} w={6.6} d={4.8} color="#efebfd" />
+          <IsoText x={7.5} y={-2.0} z={0.25} text="SKILLS ON DISK" size={11} color="#8f7fd6" />
+          <IsoConnector from={[5.6, 2.2, 1.0]} to={[7.9, -3.6, 0.6]} color="violet" packets={1} active={isActive('c1')} dim={!isActive('c1')} />
+          <IsoConnector from={[5.6, 2.6, 0.9]} to={[8.4, 0.6, 0.5]} color="aqua" packets={1} active={isActive('c2')} dim={!isActive('c2')} />
+          <IsoConnector from={[2.2, 5.0, 0.6]} to={[9.6, 4.6, 0.5]} color="green" packets={1} active={isActive('c3')} dim={!isActive('c3')} bidirectional />
+          <IsoAgent x={1.2} y={4.6} z={0.25} label="Agent" active={isActive('agent')} dim={isDim('agent')} />
+          <IsoBlock x={3.6} y={1.2} z={0.25} w={2} d={2} h={0.25 + step * 0.3} color="violet" labelPos="none" dim={isDim('window')} />
+          <IsoBlock x={3.5} y={1.1} z={0.25} w={2.2} d={2.2} h={2} glass color="violet" label="Context window" active={isActive('window')} dim={isDim('window')} layer={1} />
+          <IsoDocs x={7.6} y={-5.8} z={0.25} count={3} label="pdf-processing/" sublabel="SKILL.md · FORMS.md · scripts/" active={isActive('skill1')} dim={isDim('skill1')} />
+          <IsoDocs x={10.2} y={-6.0} z={0.25} count={2} label="bigquery-analysis/" active={isActive('skill2')} dim={isDim('skill2')} />
+          <IsoDocs x={12.6} y={-6.2} z={0.25} count={2} label="brand-voice/" active={isActive('skill3')} dim={isDim('skill3')} />
+          <IsoDocs x={8.4} y={0.2} z={0.25} count={1} label="FORMS.md" active={isActive('forms')} dim={isDim('forms')} />
+          <IsoBlock x={9.6} y={4.0} z={0.25} w={1.1} d={1} h={0.6} color="ink" icon="⚙️" label="fill_form.py" sublabel="runs in a sandbox" active={isActive('script')} dim={isDim('script')} />
+          <IsoLabel x={4.6} y={2.2} z={3.0} text={tokens[step]} variant="dark" />
+        </IsoScene>
+      )}
+    </FlowPlayer>
+  )
+}
+
+/* -------------------------------------------------------------------------- */
+/*  5. The ideal prompt layout: stable first, volatile last                   */
+/* -------------------------------------------------------------------------- */
+export function PromptLayoutScene() {
+  const items: { label: string; sub: string; icon: string; color: string; h: number }[] = [
+    { label: 'Tools', sub: 'fixed order', icon: '🛠️', color: 'blue', h: 0.9 },
+    { label: 'System prompt', sub: 'frozen', icon: '🧾', color: 'violet', h: 0.8 },
+    { label: 'Examples', sub: 'static set', icon: '🎯', color: 'pink', h: 0.5 },
+    { label: 'Long documents', sub: 'near the top', icon: '📚', color: 'aqua', h: 1.4 },
+    { label: 'History', sub: 'append-only', icon: '💬', color: 'yellow', h: 1.0 },
+    { label: 'Reminders / state', sub: 'to-do, date', icon: '🗒️', color: 'green', h: 0.4 },
+    { label: 'Latest question', sub: 'at the very end', icon: '❓', color: 'orange', h: 0.35 },
+  ]
+  return (
+    <Figure
+      caption="Order matters twice: caching is a prefix match (stable things first, volatile things last), and models answer long-context questions best when the documents come first and the question comes last."
+      wide
+    >
+      <IsoScene unit={34} maxHeight={380} label="Seven prompt sections laid out in order from stable tools to the latest question, with a cache breakpoint after the history">
+        <IsoPlatform x={-0.5} y={-0.4} w={18.9} d={2.2} />
+        <IsoConnector from={[0, 1.6, 0.3]} to={[18, 1.6, 0.3]} color="slate" arrow />
+        {items.map((it, i) => (
+          <IsoBlock key={it.label} x={i * 2.8} y={0} z={0.25} w={1.2} d={1.2} h={it.h} color={it.color} icon={it.icon} label={it.label} sublabel={it.sub} />
+        ))}
+        <IsoLabel x={5.6} y={-0.6} z={3.0} text="🔒 cached prefix — keep byte-stable" variant="dark" />
+        <IsoLabel x={13.2} y={-0.6} z={1.9} text="✂️ cache breakpoint" />
+        <IsoLabel x={17.6} y={-0.8} z={1.7} text="🆕 new every call" variant="dark" />
+        <IsoText x={14.6} y={2.05} z={0.25} text="prompt order →" size={11} color="#9b917f" />
+      </IsoScene>
+    </Figure>
   )
 }

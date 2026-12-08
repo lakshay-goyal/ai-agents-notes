@@ -53,3 +53,31 @@ for m in anthropic/claude-sonnet-5-5 anthropic/claude-haiku-5-5 anthropic/claude
 done
 inspect view --log-dir logs/2026-12-08     # compare accuracy, tokens, time per sample
 `
+
+export const REPORT_YAML = `
+# bench/reports/2026-12-08-terminal-bench.yaml — the facts that make a score comparable
+benchmark: terminal-bench
+version: "2.0"                 # 2.0 ≠ 2.1 — never mix versions in one table
+split: full (89 tasks)
+harness:
+  name: our-agent-harness
+  commit: 4f1c2e9              # the exact scaffold code
+  max_turns: 100
+  timeout_per_task_s: 3600
+  resources: { cpu: 2, memory_gb: 8, kill_at: 3x }   # infra config moves scores!
+model:
+  id: claude-sonnet-5-5
+  effort: high                 # reasoning effort / thinking budget
+  temperature: default
+trials_per_task: 5
+metric: mean pass@1 over trials (with 95% CI), plus pass^5
+results:
+  pass_at_1: 0.71
+  ci95: [0.63, 0.78]
+  pass_hat_5: 0.52
+  infra_error_rate: 0.021      # tasks that died for non-agent reasons (OOM, pulls)
+  cost_usd_per_task: 0.84
+  wall_clock_p50_min: 11
+excluded_tasks: []             # list + justify anything you dropped
+run_dates: [2026-12-06, 2026-12-07]   # spread over days: provider load changes results
+`
