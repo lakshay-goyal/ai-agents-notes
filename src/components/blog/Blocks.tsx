@@ -94,11 +94,11 @@ export function Badge({ children, color = 'accent' }: { children: ReactNode; col
 
 /**
  * Card wrapper for any visual (iso scene, chart, interactive).
- * `wide` lets it break out of the text column on big screens.
+ * `wide` lets it break out of the text column a little on big screens (stays clear of the sidebar & TOC).
  */
 export function Figure({ children, caption, wide, title, bare }: { children: ReactNode; caption?: ReactNode; wide?: boolean; title?: ReactNode; bare?: boolean }) {
   return (
-    <figure className={`not-prose my-10 ${wide ? 'lg:-mx-24 xl:-mx-40' : ''}`}>
+    <figure className={`not-prose my-10 ${wide ? 'lg:-mx-8 2xl:-mx-16' : ''}`}>
       <div className={bare ? '' : 'rounded-3xl border border-line bg-card p-4 shadow-soft sm:p-6 paper-dots'}>
         {title && <div className="mb-3 text-center font-display text-lg font-semibold text-ink">{title}</div>}
         {children}

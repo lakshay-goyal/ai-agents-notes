@@ -48,7 +48,7 @@ export const legendProps = {
 /** Card with title + subtitle around a chart. Put a <ResponsiveContainer height={...}> inside. */
 export function ChartCard({ title, subtitle, children, caption, wide }: { title: ReactNode; subtitle?: ReactNode; children: ReactNode; caption?: ReactNode; wide?: boolean }) {
   return (
-    <figure className={`not-prose my-10 ${wide ? 'lg:-mx-24 xl:-mx-40' : ''}`}>
+    <figure className={`not-prose my-10 ${wide ? 'lg:-mx-8 2xl:-mx-16' : ''}`}>
       <div className="rounded-3xl border border-line bg-card p-5 shadow-soft sm:p-6">
         <div className="mb-4">
           <div className="font-display text-lg font-semibold text-ink">{title}</div>
