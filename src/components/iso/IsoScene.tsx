@@ -1,11 +1,13 @@
 import {
   Children,
+  cloneElement,
   createContext,
   isValidElement,
   useContext,
   useLayoutEffect,
   useRef,
   useState,
+  Fragment,
   type ReactElement,
   type ReactNode,
 } from 'react'
@@ -55,8 +57,21 @@ function behind(a: IsoBox, b: IsoBox): boolean {
   return a.x1 <= b.x0 + e || a.y1 <= b.y0 + e || a.z1 <= b.z0 + e
 }
 
+/** Flatten arrays and <>fragments</> so every iso object is sorted individually. */
+function flatten(children: ReactNode, prefix = ''): ReactNode[] {
+  const out: ReactNode[] = []
+  Children.toArray(children).forEach((c, i) => {
+    if (isValidElement(c) && c.type === Fragment) {
+      out.push(...flatten((c.props as { children?: ReactNode }).children, `${prefix}${c.key ?? i}.`))
+    } else if (isValidElement(c) && prefix) {
+      out.push(cloneElement(c, { key: `${prefix}${c.key ?? i}` }))
+    } else out.push(c)
+  })
+  return out
+}
+
 function depthSort(children: ReactNode): ReactNode[] {
-  const items = Children.toArray(children)
+  const items = flatten(children)
   const els = items.map((c, i) => ({
     node: c,
     i,
@@ -147,7 +162,7 @@ export function IsoScene({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [unit, padding, fitKey, labelLayer])
 
-  const ordered = sort ? depthSort(children) : Children.toArray(children)
+  const ordered = sort ? depthSort(children) : flatten(children)
   const view = vb ?? [-300, -200, 600, 400]
 
   return (
