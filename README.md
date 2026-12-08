@@ -2,6 +2,8 @@
 
 A highly visual, blog-style field guide for learning AI agents end to end, from "what is an LLM?" to evaluating, securing, optimising and deploying production agents on Hostinger and AWS.
 
+**Live:** https://ai-agents-notes.vercel.app  ·  deployed on Vercel, every push to `main` redeploys automatically.
+
 Built with React + Vite + TypeScript + Tailwind, with isometric SVG illustrations, interactive step-through flows, animated agent traces and charts.
 
 ## Chapters
