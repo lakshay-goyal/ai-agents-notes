@@ -14,11 +14,26 @@ import {
   IsoText,
 } from '@/kit'
 
+/** screen-space helper: U = screen right, V = screen down (in tile units) → iso x,y */
+const at = (U: number, V: number) => ({ x: (U + V) / 2, y: (V - U) / 2 })
+/** centre of a w×w footprint placed with at(U,V), at height z */
+const mid = (U: number, V: number, w: number, z: number): [number, number, number] => {
+  const p = at(U, V)
+  return [p.x + w / 2, p.y + w / 2, z]
+}
+/** a small square pad under an object placed with at(U,V) */
+function Pad({ U, V, w = 1, m = 0.25, color }: { U: number; V: number; w?: number; m?: number; color?: string }) {
+  const p = at(U, V)
+  return <IsoPlatform x={p.x - m} y={p.y - m} w={w + 2 * m} d={w + 2 * m} color={color} />
+}
+Pad.isoLayer = -1
+
 /* -------------------------------------------------------------------------- */
 /*  1. Anatomy of one eval run (FlowPlayer)                                   */
 /* -------------------------------------------------------------------------- */
 
 export function EvalAnatomyFlow() {
+  const T = [-4.2, 0, 4.2]
   return (
     <FlowPlayer
       title="Anatomy of one eval run"
@@ -36,12 +51,12 @@ export function EvalAnatomyFlow() {
         {
           title: 'Several trials per task',
           body: 'Agents are non-deterministic, so each task is attempted several times (trials). Each trial starts from a clean environment so one run can’t leak into the next.',
-          active: ['harness', 't1', 't2', 't3'],
+          active: ['harness', 't0', 't1', 't2'],
         },
         {
           title: 'Record the transcript and the outcome',
           body: 'For every trial we keep the transcript (every message, tool call and result) AND the outcome — the real end state of the world (is the refund actually in the DB?).',
-          active: ['t1', 't2', 't3', 'code', 'judge'],
+          active: ['t0', 't1', 't2', 'code', 'judge'],
         },
         {
           title: 'Graders score each trial',
@@ -56,31 +71,30 @@ export function EvalAnatomyFlow() {
       ]}
     >
       {({ isActive, isDim }) => (
-        <IsoScene unit={40} maxHeight={380} label="Eval run: dataset, harness, three trials, graders and a report">
-          <IsoPlatform x={-0.6} y={-1.6} w={13.2} d={5.6} />
-          <IsoDocs x={0} y={0.6} z={0.25} count={4} label="Dataset" sublabel="tasks.jsonl" active={isActive('data')} dim={isDim('data')} />
-          <IsoBlock x={2.6} y={0.5} z={0.25} w={1.2} d={1.2} h={1} color="violet" icon="⚙️" label="Eval harness" active={isActive('harness')} dim={isDim('harness')} />
+        <IsoScene unit={40} maxHeight={400} label="Eval run: dataset, harness, three trials, graders and a report">
 
-          <IsoConnector from={[1.1, 1.1, 0.6]} to={[2.6, 1.1, 0.6]} color="violet" dim={isDim('data') && isDim('harness')} active={isActive('harness')} />
-          <IsoConnector from={[3.8, 0.9, 0.7]} to={[5.6, -0.8, 0.6]} color="blue" dim={isDim('t1')} active={isActive('t1')} arrow />
-          <IsoConnector from={[3.8, 1.1, 0.7]} to={[5.6, 1.1, 0.6]} color="blue" dim={isDim('t2')} active={isActive('t2')} />
-          <IsoConnector from={[3.8, 1.3, 0.7]} to={[5.6, 3.0, 0.6]} color="blue" dim={isDim('t3')} active={isActive('t3')} />
+          <IsoDocs {...at(0, 0)} z={0.25} count={4} label="Dataset" sublabel="tasks.jsonl" active={isActive('data')} dim={isDim('data')} />
+          <IsoBlock {...at(3.4, 0)} z={0.25} w={1.2} d={1.2} h={1} color="violet" icon="⚙️" label="Eval harness" active={isActive('harness')} dim={isDim('harness')} />
+          <IsoConnector from={mid(0, 0, 1, 0.6)} to={mid(3.4, 0, 1.2, 0.6)} color="violet" dim={isDim('harness')} active={isActive('harness')} />
 
-          <IsoBlock x={5.6} y={-1.3} z={0.25} w={1} d={1} h={1} glass color="blue" label="trial 1" labelPos="none" dim={isDim('t1')} />
-          <IsoAgent x={5.7} y={-1.2} z={0.25} s={0.8} label="trial 1" active={isActive('t1')} dim={isDim('t1')} />
-          <IsoAgent x={5.7} y={0.6} z={0.25} s={0.8} label="trial 2" active={isActive('t2')} dim={isDim('t2')} />
-          <IsoAgent x={5.7} y={2.4} z={0.25} s={0.8} label="trial 3" active={isActive('t3')} dim={isDim('t3')} />
+          {T.map((V, i) => (
+            <IsoConnector key={`c${i}`} from={mid(3.4, 0, 1.2, 0.8)} to={mid(7, V, 1, 0.6)} color="blue" dim={isDim(`t${i}`)} active={isActive(`t${i}`)} />
+          ))}
+          {T.map((V, i) => (
+            <IsoAgent key={`a${i}`} {...at(7, V)} z={0.25} s={0.85} label={`trial ${i + 1}`} active={isActive(`t${i}`)} dim={isDim(`t${i}`)} />
+          ))}
 
-          <IsoConnector from={[6.8, -0.8, 0.5]} to={[8.6, 0.2, 0.5]} color="aqua" dim={isDim('code')} active={isActive('code')} />
-          <IsoConnector from={[6.8, 1.1, 0.5]} to={[8.6, 0.6, 0.5]} color="aqua" dim={isDim('code')} active={isActive('code')} />
-          <IsoConnector from={[6.8, 3.0, 0.5]} to={[8.6, 2.6, 0.5]} color="orange" dim={isDim('judge')} active={isActive('judge')} />
+          <IsoConnector from={mid(7, T[0], 1, 0.6)} to={mid(10.6, -2.7, 1.1, 0.5)} color="aqua" dim={isDim('code')} active={isActive('code')} />
+          <IsoConnector from={mid(7, T[1], 1, 0.6)} to={mid(10.6, -2.7, 1.1, 0.5)} color="aqua" dim={isDim('code')} active={isActive('code')} />
+          <IsoConnector from={mid(7, T[1], 1, 0.6)} to={mid(10.6, 2.7, 1.1, 0.5)} color="orange" dim={isDim('judge')} active={isActive('judge')} />
+          <IsoConnector from={mid(7, T[2], 1, 0.6)} to={mid(10.6, 2.7, 1.1, 0.5)} color="orange" dim={isDim('judge')} active={isActive('judge')} />
 
-          <IsoBlock x={8.6} y={-0.3} z={0.25} w={1.1} d={1.1} h={0.8} color="aqua" icon="🧮" label="Code graders" active={isActive('code')} dim={isDim('code')} />
-          <IsoBlock x={8.6} y={2.1} z={0.25} w={1.1} d={1.1} h={0.8} color="orange" icon="🧑‍⚖️" label="LLM judge" active={isActive('judge')} dim={isDim('judge')} />
+          <IsoBlock {...at(10.6, -2.7)} z={0.25} w={1.1} d={1.1} h={0.8} color="aqua" icon="🧮" label="Code graders" active={isActive('code')} dim={isDim('code')} />
+          <IsoBlock {...at(10.6, 2.7)} z={0.25} w={1.1} d={1.1} h={0.8} color="orange" icon="🧑‍⚖️" label="LLM judge" active={isActive('judge')} dim={isDim('judge')} />
 
-          <IsoConnector from={[9.7, 0.3, 0.5]} to={[11, 1.1, 0.6]} color="green" dim={isDim('report')} active={isActive('report')} />
-          <IsoConnector from={[9.7, 2.6, 0.5]} to={[11, 1.6, 0.6]} color="green" dim={isDim('report')} active={isActive('report')} />
-          <IsoBlock x={11} y={0.8} z={0.25} w={1.2} d={1.2} h={1.4} color="green" icon="📊" label="Report" sublabel="pass rate · cost · p95" active={isActive('report')} dim={isDim('report')} />
+          <IsoConnector from={mid(10.6, -2.7, 1.1, 0.6)} to={mid(14, 0, 1.2, 0.7)} color="green" dim={isDim('report')} active={isActive('report')} />
+          <IsoConnector from={mid(10.6, 2.7, 1.1, 0.6)} to={mid(14, 0, 1.2, 0.7)} color="green" dim={isDim('report')} active={isActive('report')} />
+          <IsoBlock {...at(14, 0)} z={0.25} w={1.2} d={1.2} h={1.4} color="green" icon="📊" label="Report" sublabel="pass rate · cost · p95" active={isActive('report')} dim={isDim('report')} />
         </IsoScene>
       )}
     </FlowPlayer>
@@ -93,31 +107,31 @@ export function EvalAnatomyFlow() {
 
 export function LabVsCityScene() {
   return (
-    <IsoScene unit={38} maxHeight={430} label="Offline eval lab on the left, the live production city on the right, with traces flowing back to the lab">
+    <IsoScene unit={38} maxHeight={440} label="Offline eval lab on the left, the live production city on the right, with traces flowing back to the lab">
       {/* the lab */}
       <IsoPlatform x={0} y={0} w={6} d={5} color="#ece8fb" />
-      <IsoText x={0.3} y={4.75} z={0.25} text="OFFLINE · THE LAB" size={13} color="#6a4ce2" />
-      <IsoDocs x={0.6} y={0.6} z={0.25} count={4} label="Golden set" />
-      <IsoBlock x={2.6} y={1.6} z={0.25} w={1.3} d={1.3} h={1.3} glass color="violet" labelPos="none" />
-      <IsoAgent x={2.85} y={1.85} z={0.25} s={0.85} color="violet" label="Agent v2" sublabel="in a sandbox" />
-      <IsoBlock x={0.7} y={3.2} z={0.25} w={1} d={1} h={0.6} color="aqua" icon="🧮" label="Graders" />
-      <IsoBlock x={4.4} y={0.4} z={0.25} w={1} d={1} h={0.9} color="green" icon="✅" label="CI gate" />
+      <IsoText x={2.1} y={4.75} z={0.25} text="OFFLINE · THE LAB" size={13} color="#6a4ce2" />
+      <IsoDocs x={0.6} y={0.5} z={0.25} count={4} label="Golden set" />
+      <IsoBlock x={2.6} y={1.5} z={0.25} w={1.3} d={1.3} h={1.3} glass color="violet" labelPos="none" />
+      <IsoAgent x={2.85} y={1.75} z={0.25} s={0.85} color="violet" label="Agent v2" sublabel="in a sandbox" />
+      <IsoBlock x={0.6} y={2.7} z={0.25} w={1} d={1} h={0.6} color="aqua" icon="🧮" label="Graders" />
+      <IsoBlock x={4.5} y={0.3} z={0.25} w={1} d={1} h={0.9} color="green" icon="✅" label="CI gate" />
 
       {/* the city */}
-      <IsoPlatform x={9} y={-1} w={7} d={6} color="#e6f0fc" />
-      <IsoText x={9.3} y={4.75} z={0.25} text="ONLINE · THE LIVE CITY" size={13} color="#257de0" />
-      <IsoBlock x={9.6} y={-0.6} z={0.25} w={1} d={1} h={2.2} color="slate" labelPos="none" />
-      <IsoBlock x={11} y={-0.6} z={0.25} w={1} d={1} h={1.4} color="blue" labelPos="none" />
-      <IsoBlock x={14.6} y={-0.6} z={0.25} w={1} d={1} h={1.8} color="slate" labelPos="none" />
-      <IsoServer x={12.3} y={1.4} z={0.25} s={1} label="Agent v1 (prod)" labelPos="top" />
-      <IsoPerson x={10.2} y={2.6} z={0.25} label="Users" />
-      <IsoPerson x={11.2} y={3.6} z={0.25} />
-      <IsoPerson x={14.6} y={3.2} z={0.25} />
-      <IsoBlock x={14.4} y={1.2} z={0.25} w={1} d={1} h={0.6} color="orange" icon="👍" label="Feedback" />
-      <IsoCloud x={13} y={-1.2} z={3.2} s={0.9} icon="🔭" label="Traces & monitors" />
+      <IsoPlatform x={6.5} y={-6.5} w={7} d={6} color="#e6f0fc" />
+      <IsoText x={9.2} y={-0.75} z={0.25} text="ONLINE · THE LIVE CITY" size={13} color="#257de0" />
+      <IsoBlock x={7.1} y={-6.1} z={0.25} w={1} d={1} h={2.2} color="slate" labelPos="none" />
+      <IsoBlock x={8.5} y={-6.1} z={0.25} w={1} d={1} h={1.4} color="blue" labelPos="none" />
+      <IsoBlock x={12.1} y={-6.1} z={0.25} w={1} d={1} h={1.8} color="slate" labelPos="none" />
+      <IsoServer x={9.8} y={-4.1} z={0.25} s={1} label="Agent v1 (prod)" labelPos="top" />
+      <IsoPerson x={7.7} y={-2.9} z={0.25} label="Users" />
+      <IsoPerson x={8.7} y={-1.9} z={0.25} />
+      <IsoPerson x={12.1} y={-2.3} z={0.25} />
+      <IsoBlock x={11.9} y={-4.3} z={0.25} w={1} d={1} h={0.6} color="orange" icon="👍" label="Feedback" />
+      <IsoCloud x={10.5} y={-6.7} z={3.4} s={0.9} icon="🔭" label="Traces & monitors" />
 
-      <IsoConnector from={[12.6, 0, 2.6]} to={[5.6, 0.5, 1.6]} color="blue" packets={3} label="sampled traces → new tests" />
-      <IsoConnector from={[5.4, 1.4, 0.8]} to={[12, 2, 0.8]} color="green" dashed label="ship v2 (if it passes)" />
+      <IsoConnector from={[10.1, -5.6, 2.8]} to={[3.3, 1.6, 2.2]} color="blue" packets={3} label="sampled traces → new tests" />
+      <IsoConnector from={[5.5, 0.8, 0.7]} to={[9.8, -3.6, 0.7]} color="green" dashed label="ship v2 (if it passes)" />
     </IsoScene>
   )
 }
@@ -154,22 +168,21 @@ export function RolloutFlow() {
       ]}
     >
       {({ isActive, isDim }) => (
-        <IsoScene unit={40} maxHeight={360} label="Users, a router, production agent v1, candidate v2 and an online judge">
-          <IsoPlatform x={-0.5} y={-1} w={12} d={6} />
-          <IsoPerson x={0.4} y={1.6} z={0.25} label="Users" active={isActive('users')} dim={isDim('users')} />
-          <IsoBlock x={3} y={1.3} z={0.25} w={1.2} d={1.2} h={0.8} color="yellow" icon="🔀" label="Router" active={isActive('router')} dim={isDim('router')} />
-          <IsoConnector from={[1, 2, 0.7]} to={[3, 1.9, 0.6]} color="orange" bidirectional dim={isDim('users')} active={isActive('users')} />
+        <IsoScene unit={40} maxHeight={430} label="Users, a router, production agent v1, candidate v2 and an online judge">
+          <IsoPerson {...at(0, 0)} z={0} label="Users" active={isActive('users')} dim={isDim('users')} />
+          <IsoBlock {...at(3.6, 0)} z={0} w={1.2} d={1.2} h={0.8} color="yellow" icon="🔀" label="Router" active={isActive('router')} dim={isDim('router')} />
+          <IsoConnector from={mid(0, 0, 0.6, 0.5)} to={mid(3.6, 0, 1.2, 0.5)} color="orange" bidirectional dim={isDim('users')} active={isActive('users')} />
 
-          <IsoServer x={7} y={-0.6} z={0.25} label="v1 · production" active={isActive('v1')} dim={isDim('v1')} />
-          <IsoServer x={7} y={3.1} z={0.25} color="violet" label="v2 · candidate" active={isActive('v2')} dim={isDim('v2')} />
+          <IsoServer {...at(8.6, -4)} z={0} label="v1 · production" active={isActive('v1')} dim={isDim('v1')} />
+          <IsoServer {...at(8.6, 4)} z={0} color="violet" label="v2 · candidate" active={isActive('v2')} dim={isDim('v2')} />
 
-          <IsoConnector from={[4.2, 1.6, 0.6]} to={[7, -0.1, 0.6]} color="blue" bidirectional dim={isDim('v1')} active={isActive('v1')} label="95–100%" />
-          <IsoConnector from={[4.2, 2.2, 0.6]} to={[7, 3.4, 0.6]} color="violet" bidirectional dim={isDim('canary')} active={isActive('canary')} label="1–50%" />
-          <IsoConnector from={[3.8, 2.5, 0.4]} to={[7.2, 4.0, 0.3]} color="slate" dashed dim={isDim('shadow')} active={isActive('shadow')} label="copy (shadow)" />
+          <IsoConnector from={mid(3.6, 0, 1.2, 0.6)} to={mid(8.6, -4, 1, 0.6)} color="blue" bidirectional dim={isDim('v1')} active={isActive('v1')} label="95–100%" />
+          <IsoConnector from={mid(3.6, 0, 1.2, 0.6)} to={mid(8.6, 4, 1, 0.6)} color="violet" bidirectional dim={isDim('canary')} active={isActive('canary')} label="canary 1–50%" />
+          <IsoConnector from={mid(3.6, 0, 1.2, 0.2)} to={mid(8.6, 4, 1, 0.2)} via={[mid(3.6, 8.4, 1, 0.2), mid(8.6, 8.4, 1, 0.2)]} color="slate" dashed dim={isDim('shadow')} active={isActive('shadow')} label="copy only (shadow)" />
 
-          <IsoBlock x={10} y={1.2} z={0.25} w={1.1} d={1.1} h={0.9} color="orange" icon="🧑‍⚖️" label="Online judges" sublabel="+ dashboards" active={isActive('judge')} dim={isDim('judge')} />
-          <IsoConnector from={[8, 0, 0.8]} to={[10.2, 1.4, 0.6]} color="orange" dim={isDim('judge')} active={isActive('judge')} />
-          <IsoConnector from={[8, 3.5, 0.8]} to={[10.2, 2.1, 0.6]} color="orange" dim={isDim('judge') || isDim('v2')} active={isActive('judge') && isActive('v2')} />
+          <IsoBlock {...at(13, 0)} z={0} w={1.1} d={1.1} h={0.9} color="orange" icon="🧑‍⚖️" label="Online judges" sublabel="+ dashboards" active={isActive('judge')} dim={isDim('judge')} />
+          <IsoConnector from={mid(8.6, -4, 1, 0.8)} to={mid(13, 0, 1.1, 0.6)} color="orange" dim={isDim('judge')} active={isActive('judge')} />
+          <IsoConnector from={mid(8.6, 4, 1, 0.8)} to={mid(13, 0, 1.1, 0.6)} color="orange" dim={isDim('judge') || isDim('v2')} active={isActive('judge') && isActive('v2')} />
         </IsoScene>
       )}
     </FlowPlayer>
@@ -226,25 +239,24 @@ export function FlywheelFlow() {
 /* -------------------------------------------------------------------------- */
 
 export function GradeLayersScene() {
+  const S = 3.6
   return (
     <IsoScene unit={40} maxHeight={330} label="An agent run as a row of steps; graders can look at single steps, the whole trajectory, the final answer, the world state, and safety">
-      <IsoPlatform x={-0.5} y={-0.5} w={13} d={3.4} />
-      <IsoPerson x={0} y={0.8} z={0.25} label="Task" />
-      <IsoBlock x={2} y={0.6} z={0.25} w={0.9} d={0.9} h={0.7} color="violet" icon="🧠" label="plan" />
-      <IsoBlock x={4} y={0.6} z={0.25} w={0.9} d={0.9} h={0.7} color="blue" icon="🔎" label="lookup_order" />
-      <IsoBlock x={6} y={0.6} z={0.25} w={0.9} d={0.9} h={0.7} color="blue" icon="💸" label="issue_refund" active />
-      <IsoBlock x={8} y={0.6} z={0.25} w={0.9} d={0.9} h={0.7} color="green" icon="💬" label="final answer" />
-      <IsoDatabase x={10.6} y={0.6} z={0.25} label="World state" sublabel="refund row exists?" />
-      <IsoConnector from={[0.6, 1.1, 0.6]} to={[2, 1.05, 0.6]} color="ink" />
-      <IsoConnector from={[2.9, 1.05, 0.6]} to={[4, 1.05, 0.6]} color="ink" />
-      <IsoConnector from={[4.9, 1.05, 0.6]} to={[6, 1.05, 0.6]} color="ink" />
-      <IsoConnector from={[6.9, 1.05, 0.6]} to={[8, 1.05, 0.6]} color="ink" />
-      <IsoConnector from={[6.5, 1.5, 0.5]} to={[10.4, 1.3, 0.5]} color="aqua" dashed route="elbow-y" />
-      <IsoLabel x={6.45} y={1.05} z={2.2} text="① single step" variant="dark" />
-      <IsoLabel x={4.5} y={-0.2} z={2.6} text="② trajectory: the whole path" />
-      <IsoLabel x={8.45} y={1.05} z={2.2} text="③ final answer" variant="dark" />
-      <IsoLabel x={11} y={0.6} z={2.9} text="④ outcome / state" variant="dark" />
-      <IsoLabel x={1.2} y={-0.6} z={2.1} text="⑤ safety: everywhere" color="red" />
+      {[0, 1, 2, 3, 4, 5].map((i) => (
+        <Pad key={i} U={i * S} V={0} w={0.9} color={i === 5 ? '#e0f6f0' : undefined} />
+      ))}
+      <IsoPerson {...at(0, 0)} z={0.25} label="Task" sublabel="⑤ safety: always" />
+      <IsoBlock {...at(S, 0)} z={0.25} w={0.9} d={0.9} h={0.7} color="violet" icon="🧠" label="plan" />
+      <IsoBlock {...at(2 * S, 0)} z={0.25} w={0.9} d={0.9} h={0.7} color="blue" icon="🔎" label="lookup_order" />
+      <IsoBlock {...at(3 * S, 0)} z={0.25} w={0.9} d={0.9} h={0.7} color="blue" icon="💸" label="① single step" sublabel="issue_refund" active />
+      <IsoBlock {...at(4 * S, 0)} z={0.25} w={0.9} d={0.9} h={0.7} color="green" icon="💬" label="③ final answer" />
+      <IsoDatabase {...at(5 * S, 0)} z={0.25} label="④ outcome" sublabel="refund row exists?" />
+      {[0, 1, 2, 3].map((i) => (
+        <IsoConnector key={i} from={mid(i * S, 0, 0.9, 0.6)} to={mid((i + 1) * S, 0, 0.9, 0.6)} color="ink" />
+      ))}
+      <IsoConnector from={mid(3 * S, 0, 0.9, 0.5)} to={mid(5 * S, 0, 0.9, 0.5)} color="aqua" via={[mid(4 * S, 1.9, 0.9, 0.5)]} />
+      <IsoConnector from={mid(S, 0, 0.9, 2.1)} to={mid(4 * S, 0, 0.9, 2.1)} color="orange" arrow dashed />
+      <IsoLabel {...at(2.5 * S + 0.45, 0.45)} z={2.1} dy={-14} text="② trajectory: the whole path" variant="dark" />
     </IsoScene>
   )
 }

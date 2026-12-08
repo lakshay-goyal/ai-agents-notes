@@ -262,7 +262,7 @@ export default function Post() {
           Did it call sensible tools, in a sensible order, without loops? Useful for efficiency and debugging — but don’t demand one exact
           sequence.
         </InfoCard>
-        <InfoCard icon="🔬" title="Single steps" color="violet">
+        <InfoCard icon="🔬" title="Single steps" color="accent">
           Unit-test one decision: “given this context, does the agent pick <code>lookup_order</code> with the right arguments?” Fast and cheap.
         </InfoCard>
         <InfoCard icon="🛡️" title="Safety" color="red">
@@ -522,7 +522,7 @@ export default function Post() {
         You don’t need a platform to start. Here’s a complete harness in ~150 lines of plain Python: load tasks → run each N times in parallel
         sandboxes → grade → write every transcript to disk → print a report → exit non-zero if the score is too low (so CI can block a merge).
       </p>
-      <CodeBlock code={HARNESS_PY} lang="python" title="evals/harness.py" highlight={[54, 55, 56, 57, 58, 59]} />
+      <CodeBlock code={HARNESS_PY} lang="python" title="evals/harness.py" highlight={[49, 50, 51, 52]} />
       <p>A run prints something like:</p>
       <CodeBlock
         lang="json"
@@ -550,7 +550,7 @@ export default function Post() {
         <InfoCard icon="🛡️" title="Regression suite" color="green">
           Tasks the agent <em>already</em> handles. Should sit near 100%. <strong>Gates merges.</strong> A drop means you broke something.
         </InfoCard>
-        <InfoCard icon="⛰️" title="Capability suite" color="violet">
+        <InfoCard icon="⛰️" title="Capability suite" color="accent">
           Tasks it <em>can’t yet</em> do well. Starts low — a hill to climb. <strong>Reported, not gated.</strong> When tasks reach ~100% they
           “graduate” into the regression suite.
         </InfoCard>
@@ -589,7 +589,7 @@ export default function Post() {
         <InfoCard icon="👍" title="User feedback signals" color="green">
           Explicit: 👍/👎, ratings. Implicit: user rephrases the question, abandons, asks for a human, edits the agent’s draft heavily.
         </InfoCard>
-        <InfoCard icon="🧪" title="A/B tests" color="violet">
+        <InfoCard icon="🧪" title="A/B tests" color="accent">
           Randomly split users between v1 and v2 and compare a business metric (resolution rate, escalations). Needs enough traffic.
         </InfoCard>
         <InfoCard icon="🐤" title="Canary & shadow" color="yellow">
