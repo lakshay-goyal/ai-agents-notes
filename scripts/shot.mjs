@@ -10,7 +10,8 @@ await page.goto(url, { waitUntil: 'networkidle' })
 await page.waitForTimeout(1200)
 // scroll through so whileInView animations fire
 await page.evaluate(async () => {
-  for (let y = 0; y < document.body.scrollHeight; y += 500) { window.scrollTo(0, y); await new Promise(r => setTimeout(r, 120)) }
+  document.documentElement.style.scrollBehavior = 'auto'
+  for (let y = 0; y < document.body.scrollHeight; y += 350) { window.scrollTo(0, y); await new Promise(r => setTimeout(r, 400)) }
   window.scrollTo(0, 0)
 })
 await page.waitForTimeout(800)

@@ -38,39 +38,39 @@ export type PostMeta = {
 
 export const POSTS: PostMeta[] = [
   // ── Part 1 — Foundations
-  { slug: 'llm-basics', n: 1, title: 'LLMs in plain English', subtitle: 'Tokens, context windows, temperature — the engine inside every agent.', emoji: '🧠', part: 'foundations', minutes: 14, level: 'Beginner', load: () => import('@/posts/llm-basics') },
-  { slug: 'what-is-an-agent', n: 2, title: 'What is an AI agent?', subtitle: 'From chatbots to workflows to agents — the autonomy ladder.', emoji: '🤖', part: 'foundations', minutes: 12, level: 'Beginner', load: () => import('@/posts/what-is-an-agent') },
+  { slug: 'llm-basics', n: 1, title: 'LLMs in plain English', subtitle: 'Tokens, context windows, temperature — the engine inside every agent.', emoji: '🧠', part: 'foundations', minutes: 25, level: 'Beginner', load: () => import('@/posts/llm-basics') },
+  { slug: 'what-is-an-agent', n: 2, title: 'What is an AI agent?', subtitle: 'From chatbots to workflows to agents — the autonomy ladder.', emoji: '🤖', part: 'foundations', minutes: 14, level: 'Beginner', load: () => import('@/posts/what-is-an-agent') },
   { slug: 'anatomy-of-an-agent', n: 3, title: 'Anatomy of an agent', subtitle: 'Brain, tools, memory, planning, and the loop that ties them together.', emoji: '🫀', part: 'foundations', minutes: 15, level: 'Beginner', load: () => import('@/posts/anatomy-of-an-agent') },
 
   // ── Part 2 — Building blocks
-  { slug: 'prompt-and-context-engineering', n: 4, title: 'Prompt & context engineering', subtitle: 'Writing instructions agents follow — and feeding them exactly the right context.', emoji: '✍️', part: 'blocks', minutes: 16, level: 'Beginner', load: () => import('@/posts/prompt-and-context-engineering') },
-  { slug: 'tools-and-mcp', n: 5, title: 'Tools, function calling & MCP', subtitle: 'How an agent gets hands: tool schemas, MCP servers, and agent-to-agent protocols.', emoji: '🛠️', part: 'blocks', minutes: 18, level: 'Intermediate', load: () => import('@/posts/tools-and-mcp') },
-  { slug: 'memory-and-rag', n: 6, title: 'Memory & RAG', subtitle: 'Embeddings, vector databases, retrieval, and short- vs long-term memory.', emoji: '🗄️', part: 'blocks', minutes: 18, level: 'Intermediate', load: () => import('@/posts/memory-and-rag') },
+  { slug: 'prompt-and-context-engineering', n: 4, title: 'Prompt & context engineering', subtitle: 'Writing instructions agents follow — and feeding them exactly the right context.', emoji: '✍️', part: 'blocks', minutes: 27, level: 'Beginner', load: () => import('@/posts/prompt-and-context-engineering') },
+  { slug: 'tools-and-mcp', n: 5, title: 'Tools, function calling & MCP', subtitle: 'How an agent gets hands: tool schemas, MCP servers, and agent-to-agent protocols.', emoji: '🛠️', part: 'blocks', minutes: 30, level: 'Intermediate', load: () => import('@/posts/tools-and-mcp') },
+  { slug: 'memory-and-rag', n: 6, title: 'Memory & RAG', subtitle: 'Embeddings, vector databases, retrieval, and short- vs long-term memory.', emoji: '🗄️', part: 'blocks', minutes: 30, level: 'Intermediate', load: () => import('@/posts/memory-and-rag') },
 
   // ── Part 3 — Building agents
-  { slug: 'agent-patterns', n: 7, title: 'Agent design patterns', subtitle: 'Prompt chaining, routing, ReAct, plan-and-execute, reflection & more.', emoji: '🧩', part: 'building', minutes: 18, level: 'Intermediate', load: () => import('@/posts/agent-patterns') },
-  { slug: 'build-from-scratch', n: 8, title: 'Build an agent from scratch', subtitle: 'No frameworks: a real, tested tool-using agent in ~270 lines of Python — then served with FastAPI.', emoji: '🔨', part: 'building', minutes: 22, level: 'Intermediate', load: () => import('@/posts/build-from-scratch') },
-  { slug: 'multi-agent-systems', n: 9, title: 'Multi-agent systems', subtitle: 'Orchestrators, handoffs, swarms — and when one agent is better than five.', emoji: '👥', part: 'building', minutes: 16, level: 'Advanced', load: () => import('@/posts/multi-agent-systems') },
+  { slug: 'agent-patterns', n: 7, title: 'Agent design patterns', subtitle: 'Prompt chaining, routing, ReAct, plan-and-execute, reflection & more.', emoji: '🧩', part: 'building', minutes: 27, level: 'Intermediate', load: () => import('@/posts/agent-patterns') },
+  { slug: 'build-from-scratch', n: 8, title: 'Build an agent from scratch', subtitle: 'No frameworks: a real, tested tool-using agent in ~270 lines of Python — then served with FastAPI.', emoji: '🔨', part: 'building', minutes: 42, level: 'Intermediate', load: () => import('@/posts/build-from-scratch') },
+  { slug: 'multi-agent-systems', n: 9, title: 'Multi-agent systems', subtitle: 'Orchestrators, handoffs, swarms — and when one agent is better than five.', emoji: '👥', part: 'building', minutes: 22, level: 'Advanced', load: () => import('@/posts/multi-agent-systems') },
 
   // ── Part 4 — Frameworks
-  { slug: 'frameworks-landscape', n: 10, title: 'The agent framework landscape', subtitle: 'LangGraph, OpenAI Agents SDK, Claude Agent SDK, CrewAI, Google ADK, Pydantic AI, Mastra…', emoji: '🗺️', part: 'frameworks', minutes: 18, level: 'Intermediate', load: () => import('@/posts/frameworks-landscape') },
-  { slug: 'frameworks-hands-on', n: 11, title: 'One agent, seven frameworks', subtitle: 'The same research agent built in LangGraph, OpenAI Agents SDK, Claude Agent SDK, CrewAI, Pydantic AI, ADK (+ Mastra) — side by side.', emoji: '🧪', part: 'frameworks', minutes: 22, level: 'Intermediate', load: () => import('@/posts/frameworks-hands-on') },
+  { slug: 'frameworks-landscape', n: 10, title: 'The agent framework landscape', subtitle: 'LangGraph, OpenAI Agents SDK, Claude Agent SDK, CrewAI, Google ADK, Pydantic AI, Mastra…', emoji: '🗺️', part: 'frameworks', minutes: 24, level: 'Intermediate', load: () => import('@/posts/frameworks-landscape') },
+  { slug: 'frameworks-hands-on', n: 11, title: 'One agent, seven frameworks', subtitle: 'The same research agent built in LangGraph, OpenAI Agents SDK, Claude Agent SDK, CrewAI, Pydantic AI, ADK (+ Mastra) — side by side.', emoji: '🧪', part: 'frameworks', minutes: 30, level: 'Intermediate', load: () => import('@/posts/frameworks-hands-on') },
 
   // ── Part 5 — Quality
-  { slug: 'evaluation', n: 12, title: 'Evaluating agents: offline & online', subtitle: 'Datasets, graders, LLM-as-judge, trajectory evals, and evals in production.', emoji: '📏', part: 'quality', minutes: 22, level: 'Advanced', load: () => import('@/posts/evaluation') },
-  { slug: 'benchmarks', n: 13, title: 'Agent benchmarks', subtitle: 'SWE-bench, GAIA, τ-bench, WebArena, OSWorld, Terminal-Bench — what they really measure.', emoji: '🏆', part: 'quality', minutes: 15, level: 'Intermediate', load: () => import('@/posts/benchmarks') },
-  { slug: 'observability', n: 14, title: 'Observability & tracing', subtitle: 'Seeing inside the black box: traces, spans, OpenTelemetry, cost & latency dashboards.', emoji: '🔭', part: 'quality', minutes: 15, level: 'Intermediate', load: () => import('@/posts/observability') },
+  { slug: 'evaluation', n: 12, title: 'Evaluating agents: offline & online', subtitle: 'Datasets, graders, LLM-as-judge, trajectory evals, and evals in production.', emoji: '📏', part: 'quality', minutes: 32, level: 'Advanced', load: () => import('@/posts/evaluation') },
+  { slug: 'benchmarks', n: 13, title: 'Agent benchmarks', subtitle: 'SWE-bench, GAIA, τ-bench, WebArena, OSWorld, Terminal-Bench — what they really measure.', emoji: '🏆', part: 'quality', minutes: 18, level: 'Intermediate', load: () => import('@/posts/benchmarks') },
+  { slug: 'observability', n: 14, title: 'Observability & tracing', subtitle: 'Seeing inside the black box: traces, spans, OpenTelemetry, cost & latency dashboards.', emoji: '🔭', part: 'quality', minutes: 20, level: 'Intermediate', load: () => import('@/posts/observability') },
 
   // ── Part 6 — Production
-  { slug: 'security-and-guardrails', n: 15, title: 'Security & guardrails', subtitle: 'Prompt injection, the lethal trifecta, sandboxing, least privilege, OWASP for agents.', emoji: '🛡️', part: 'production', minutes: 20, level: 'Advanced', load: () => import('@/posts/security-and-guardrails') },
-  { slug: 'optimization', n: 16, title: 'Optimising cost, latency & quality', subtitle: 'Caching, model routing, context compression, parallel tools, and fine-tuning.', emoji: '⚡', part: 'production', minutes: 16, level: 'Advanced', load: () => import('@/posts/optimization') },
-  { slug: 'production-architecture', n: 17, title: 'Production architecture', subtitle: 'APIs, streaming, queues, durable execution, human-in-the-loop, and state.', emoji: '🏗️', part: 'production', minutes: 20, level: 'Advanced', load: () => import('@/posts/production-architecture') },
+  { slug: 'security-and-guardrails', n: 15, title: 'Security & guardrails', subtitle: 'Prompt injection, the lethal trifecta, sandboxing, least privilege, OWASP for agents.', emoji: '🛡️', part: 'production', minutes: 37, level: 'Advanced', load: () => import('@/posts/security-and-guardrails') },
+  { slug: 'optimization', n: 16, title: 'Optimising cost, latency & quality', subtitle: 'Caching, model routing, context compression, parallel tools, and fine-tuning.', emoji: '⚡', part: 'production', minutes: 29, level: 'Advanced', load: () => import('@/posts/optimization') },
+  { slug: 'production-architecture', n: 17, title: 'Production architecture', subtitle: 'APIs, streaming, queues, durable execution, human-in-the-loop, and state.', emoji: '🏗️', part: 'production', minutes: 39, level: 'Advanced', load: () => import('@/posts/production-architecture') },
 
   // ── Part 7 — Ship it
-  { slug: 'deploy-docker-hostinger', n: 18, title: 'Deploy: Docker & a Hostinger VPS', subtitle: 'Containerise your agent and run it on a VPS with nginx, HTTPS and auto-restarts.', emoji: '🐳', part: 'ship', minutes: 20, level: 'Intermediate', load: () => import('@/posts/deploy-docker-hostinger') },
-  { slug: 'deploy-aws', n: 19, title: 'Deploy: AWS', subtitle: 'EC2, ECS Fargate, Lambda, Bedrock AgentCore — and CI/CD with GitHub Actions.', emoji: '☁️', part: 'ship', minutes: 22, level: 'Advanced', load: () => import('@/posts/deploy-aws') },
-  { slug: 'capstone-roadmap', n: 20, title: 'Capstone: zero to production', subtitle: 'Every step, end to end, as one project — plus your roadmap to mastery.', emoji: '🏁', part: 'ship', minutes: 18, level: 'Advanced', load: () => import('@/posts/capstone-roadmap') },
-  { slug: 'glossary', n: 21, title: 'Glossary', subtitle: 'Every term from these notes, explained in one or two sentences.', emoji: '📖', part: 'ship', minutes: 10, level: 'Beginner', load: () => import('@/posts/glossary') },
+  { slug: 'deploy-docker-hostinger', n: 18, title: 'Deploy: Docker & a Hostinger VPS', subtitle: 'Containerise your agent and run it on a VPS with nginx, HTTPS and auto-restarts.', emoji: '🐳', part: 'ship', minutes: 37, level: 'Intermediate', load: () => import('@/posts/deploy-docker-hostinger') },
+  { slug: 'deploy-aws', n: 19, title: 'Deploy: AWS', subtitle: 'EC2, ECS Fargate, Lambda, Bedrock AgentCore — and CI/CD with GitHub Actions.', emoji: '☁️', part: 'ship', minutes: 21, level: 'Advanced', load: () => import('@/posts/deploy-aws') },
+  { slug: 'capstone-roadmap', n: 20, title: 'Capstone: zero to production', subtitle: 'Every step, end to end, as one project — plus your roadmap to mastery.', emoji: '🏁', part: 'ship', minutes: 20, level: 'Advanced', load: () => import('@/posts/capstone-roadmap') },
+  { slug: 'glossary', n: 21, title: 'Glossary', subtitle: 'Every term from these notes, explained in one or two sentences.', emoji: '📖', part: 'ship', minutes: 12, level: 'Beginner', load: () => import('@/posts/glossary') },
 ]
 
 export const partOf = (id: PartId) => PARTS.find((p) => p.id === id)!
