@@ -140,9 +140,7 @@ export function ContextBuilder() {
       z += h
       return out
     })
-  const stackTop = z
   const GLASS_H = 3.4
-  const overflow = stackTop > GLASS_H + 0.25
 
   return (
     <div className="not-prose my-10 overflow-hidden rounded-3xl border border-line bg-card shadow-soft">
@@ -196,12 +194,25 @@ export function ContextBuilder() {
               {slabs.map((s) => (
                 <IsoBlock key={s.id} x={0.75} y={0.75} z={s.z} w={2.1} d={2.1} h={s.h} color={s.color} labelPos="none" />
               ))}
-              <IsoBlock x={0.6} y={0.6} z={0.25} w={2.4} d={2.4} h={GLASS_H} glass color="blue" labelPos="none" layer={1} />
+              {/* a wire-frame "backpack" so the slabs keep their true colours */}
+              {[
+                [0.55, 0.55],
+                [2.9, 0.55],
+                [0.55, 2.9],
+                [2.9, 2.9],
+              ].map(([px, py]) => (
+                <IsoBlock key={`${px}-${py}`} x={px} y={py} z={0.25} w={0.08} d={0.08} h={GLASS_H} color="ink" labelPos="none" shine={false} />
+              ))}
+              <IsoBlock x={0.55} y={0.55} z={GLASS_H + 0.25} w={2.43} d={0.08} h={0.08} color="ink" labelPos="none" shine={false} />
+              <IsoBlock x={0.55} y={0.55} z={GLASS_H + 0.25} w={0.08} d={2.43} h={0.08} color="ink" labelPos="none" shine={false} />
+              <IsoBlock x={0.55} y={2.9} z={GLASS_H + 0.25} w={2.43} d={0.08} h={0.08} color="ink" labelPos="none" shine={false} layer={1} />
+              <IsoBlock x={2.9} y={0.55} z={GLASS_H + 0.25} w={0.08} d={2.43} h={0.08} color="ink" labelPos="none" shine={false} layer={1} />
               <IsoConnector from={[3.1, 1.8, 0.9]} to={[4.6, 1.8, 0.9]} color="violet" packets={2} dim={slabs.length === 0} />
               <IsoOrb x={5.2} y={1.8} z={0.6} r={0.45} icon="🧠" label="LLM" />
-              <IsoLabel x={1.8} y={1.8} z={7.1} text={overflow ? '⚠️ overflowing!' : 'room to think'} variant={overflow ? 'dark' : 'plain'} layer={6} />
+              <IsoLabel x={1.8} y={1.8} z={7.1} text={zone === 'rot' ? '⚠️ overflowing!' : zone === 'foggy' ? '😮‍💨 getting heavy…' : zone === 'thin' ? '🪶 nearly empty' : '✨ room to think'} variant={zone === 'rot' ? 'dark' : 'pill'} layer={6} />
             </IsoScene>
           </div>
+          <div className="mt-2 text-center text-xs text-muted">Wire frame = the context window · each slab = one kind of context (height grows with tokens)</div>
 
           {/* budget bar */}
           <div className="mt-4">
@@ -223,11 +234,10 @@ export function ContextBuilder() {
                   ))}
               </div>
             </div>
-            <div className="mt-1 flex justify-between font-mono text-[10px] text-muted">
-              <span>0</span>
-              <span>60K</span>
-              <span>250K</span>
-              <span>1M</span>
+            <div className="relative mt-1 h-3 font-mono text-[10px] text-muted">
+              <span className="absolute -translate-x-1/2" style={{ left: '6%' }}>60K</span>
+              <span className="absolute -translate-x-1/2" style={{ left: '25%' }}>250K</span>
+              <span className="absolute right-0">1M</span>
             </div>
           </div>
 

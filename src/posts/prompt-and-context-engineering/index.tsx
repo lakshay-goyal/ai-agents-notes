@@ -386,8 +386,8 @@ export default function Post() {
             <YAxis {...axisProps} domain={[0, 100]} unit="%" />
             <Tooltip {...tooltipProps} />
             <Legend {...legendProps} />
-            <Bar dataKey="before" name="Before (v1)" fill={SERIES[0]} radius={[4, 4, 0, 0]} />
-            <Bar dataKey="after" name="After (v7)" fill={SERIES[1]} radius={[4, 4, 0, 0]} />
+            <Bar isAnimationActive={false} dataKey="before" name="Before (v1)" fill={SERIES[0]} radius={[4, 4, 0, 0]} />
+            <Bar isAnimationActive={false} dataKey="after" name="After (v7)" fill={SERIES[1]} radius={[4, 4, 0, 0]} />
           </BarChart>
         </ResponsiveContainer>
       </ChartCard>
@@ -448,7 +448,7 @@ export default function Post() {
         rows={[
           [<code>low</code>, 'Chat, classification, simple sub-agents', 'Fastest & cheapest; fewer, more consolidated tool calls'],
           [<code>medium</code>, 'Everyday agent work (Opus 5.5’s default)', 'Balanced'],
-          [<code>high</code> / <code>xhigh</code>, 'Coding, long multi-step agent tasks', 'More thinking tokens, better on hard problems'],
+          [<><code>high</code> / <code>xhigh</code></>, 'Coding, long multi-step agent tasks', 'More thinking tokens, better on hard problems'],
           [<code>max</code>, 'When correctness matters more than cost', 'Slowest and priciest'],
         ]}
       />
@@ -580,8 +580,8 @@ export default function Post() {
             <YAxis {...axisProps} domain={[40, 100]} unit="%" />
             <Tooltip {...tooltipProps} />
             <Legend {...legendProps} />
-            <Line dataKey="lookup" name="Find one exact fact" stroke={SERIES[0]} strokeWidth={2} dot={{ r: 3 }} />
-            <Line dataKey="reasoning" name="Reason over similar-looking facts" stroke={SERIES[1]} strokeWidth={2} dot={{ r: 3 }} />
+            <Line isAnimationActive={false} dataKey="lookup" name="Find one exact fact" stroke={SERIES[0]} strokeWidth={2} dot={{ r: 3 }} />
+            <Line isAnimationActive={false} dataKey="reasoning" name="Reason over similar-looking facts" stroke={SERIES[1]} strokeWidth={2} dot={{ r: 3 }} />
           </LineChart>
         </ResponsiveContainer>
       </ChartCard>

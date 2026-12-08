@@ -5,28 +5,28 @@ import { FlowPlayer, IsoAgent, IsoBlock, IsoConnector, IsoDocs, IsoLabel, IsoOrb
 /* -------------------------------------------------------------------------- */
 export function ContextInputsScene() {
   // sources sit around the LLM; all pipes flow into the orb
-  const C: [number, number, number] = [4.5, 3, 1.1]
+  const C: [number, number, number] = [5.5, 4, 1.1]
   return (
-    <IsoScene unit={40} maxHeight={470} label="Six kinds of context flowing into the LLM: system prompt, tools, examples, retrieved documents, history and tool results">
-      <IsoPlatform x={0} y={0} w={9} d={6} />
-      <IsoText x={0.3} y={5.7} z={0.25} text="ONE MODEL CALL" size={12} color="#b9ae9c" />
+    <IsoScene unit={40} maxHeight={500} label="Six kinds of context flowing into the LLM: system prompt, tools, examples, retrieved documents, history and tool results">
+      <IsoPlatform x={0} y={0} w={11} d={8} />
+      <IsoText x={8.2} y={7.7} z={0.25} text="ONE MODEL CALL" size={12} color="#b9ae9c" />
       {/* pipes */}
-      <IsoConnector from={[1.5, 0.9, 0.7]} to={C} color="violet" packets={1} />
-      <IsoConnector from={[4.5, 0.9, 0.7]} to={C} color="blue" packets={1} />
-      <IsoConnector from={[7.5, 0.9, 0.7]} to={C} color="pink" packets={1} />
-      <IsoConnector from={[1.5, 5.1, 0.6]} to={C} color="aqua" packets={1} />
-      <IsoConnector from={[1.4, 3, 0.6]} to={C} color="yellow" packets={1} />
-      <IsoConnector from={[7.6, 3, 0.6]} to={C} color="orange" packets={1} />
+      <IsoConnector from={[1.5, 1.5, 0.6]} to={C} color="violet" packets={1} />
+      <IsoConnector from={[5.5, 1.3, 0.6]} to={C} color="blue" packets={1} />
+      <IsoConnector from={[9.5, 1.5, 0.6]} to={C} color="pink" packets={1} />
+      <IsoConnector from={[1.5, 4, 0.6]} to={C} color="yellow" packets={1} />
+      <IsoConnector from={[9.5, 4, 0.6]} to={C} color="orange" packets={1} />
+      <IsoConnector from={[1.6, 6.6, 0.5]} to={C} color="aqua" packets={1} />
+      <IsoConnector from={[9.4, 6.6, 0.5]} to={C} color="slate" packets={1} dashed />
       {/* sources */}
-      <IsoBlock x={1} y={0.4} z={0.25} h={0.6} color="violet" icon="🧾" label="System prompt" />
-      <IsoBlock x={4} y={0.4} z={0.25} h={0.6} color="blue" icon="🛠️" label="Tool definitions" />
-      <IsoBlock x={7} y={0.4} z={0.25} h={0.6} color="pink" icon="🎯" label="Examples" />
-      <IsoBlock x={0.9} y={2.5} z={0.25} h={0.6} color="yellow" icon="💬" label="Message history" />
-      <IsoBlock x={7.1} y={2.5} z={0.25} h={0.6} color="orange" icon="📦" label="Tool results" />
-      <IsoDocs x={1.1} y={4.6} z={0.25} count={4} label="Retrieved docs" />
-      <IsoOrb x={4.5} y={3} z={0.8} r={0.6} icon="🧠" label="LLM" sublabel="sees only this" />
-      <IsoBlock x={6.8} y={4.6} z={0.25} w={1} d={1} h={0.35} color="slate" icon="🗒️" label="Memory notes" />
-      <IsoConnector from={[7.2, 5.0, 0.5]} to={C} color="slate" packets={1} dashed />
+      <IsoBlock x={1} y={1} z={0.25} h={0.6} color="violet" icon="🧾" label="System prompt" labelPos="top" />
+      <IsoBlock x={5} y={0.8} z={0.25} h={0.6} color="blue" icon="🛠️" label="Tool definitions" labelPos="top" />
+      <IsoBlock x={9} y={1} z={0.25} h={0.6} color="pink" icon="🎯" label="Examples" labelPos="top" />
+      <IsoBlock x={0.6} y={3.5} z={0.25} h={0.6} color="yellow" icon="💬" label="Message history" labelPos="top" />
+      <IsoBlock x={9.4} y={3.5} z={0.25} h={0.6} color="orange" icon="📦" label="Tool results" />
+      <IsoDocs x={1.1} y={6.1} z={0.25} count={4} label="Retrieved docs" />
+      <IsoBlock x={8.9} y={6.1} z={0.25} w={1} d={1} h={0.35} color="slate" icon="🗒️" label="Memory notes" />
+      <IsoOrb x={5.5} y={4} z={0.8} r={0.6} icon="🧠" label="LLM" sublabel="sees only this" />
     </IsoScene>
   )
 }
@@ -67,24 +67,19 @@ export function JitFlow() {
       ]}
     >
       {({ isActive, isDim }) => (
-        <IsoScene unit={40} maxHeight={360} label="An agent choosing between pre-loading a whole repository or loading files just in time">
-          <IsoPlatform x={0} y={0} w={10} d={4.6} />
-          {/* repo on the left */}
-          <IsoDocs x={0.6} y={0.6} count={6} z={0.25} label="Repo · 2,000 files" active={isActive('repo')} dim={isDim('repo')} />
-          <IsoDocs x={0.6} y={2.8} count={2} z={0.25} label="CLAUDE.md" active={isActive('claudemd')} dim={isDim('claudemd')} />
-          {/* tools */}
-          <IsoBlock x={3.6} y={2.9} z={0.25} h={0.5} color="blue" icon="🔎" label="grep / glob / search" active={isActive('tools')} dim={isDim('tools')} />
-          {/* agent */}
-          <IsoAgent x={4} y={0.8} z={0.25} label="Agent" active={isActive('agent')} dim={isDim('agent')} />
-          {isActive('refs') && <IsoLabel x={4.4} y={1.2} z={2.4} text="src/billing.py · tests/… · docs/api.md" variant="dark" />}
-          {/* context window */}
-          <IsoBlock x={7} y={1.2} z={0.25} w={2.2} d={2.2} h={1.8} glass color="violet" label="Context window" labelPos="bottom" active={isActive('window')} dim={isDim('window')} />
-          {/* connectors */}
-          <IsoConnector from={[1.5, 1.1, 0.5]} to={[7, 1.6, 0.6]} route="elbow-x" color="red" packets={4} active={isActive('preload')} dim={!isActive('preload')} label="copy ALL" />
-          <IsoConnector from={[4.5, 1.4, 0.7]} to={[4.1, 2.9, 0.6]} color="blue" active={isActive('search')} dim={!isActive('search')} />
-          <IsoConnector from={[1.5, 3.3, 0.4]} to={[3.6, 3.3, 0.4]} color="blue" active={isActive('search')} dim={!isActive('search')} bidirectional arrow={false} />
-          <IsoConnector from={[4.6, 3.4, 0.5]} to={[7, 2.8, 0.6]} color="aqua" packets={1} active={isActive('load')} dim={!isActive('load')} label="1 file" />
-          <IsoConnector from={[1.4, 3.6, 0.35]} to={[7.4, 3.4, 0.5]} route="elbow-x" color="violet" active={isActive('claudemd')} dim={!isActive('claudemd')} dashed />
+        <IsoScene unit={40} maxHeight={380} label="An agent choosing between pre-loading a whole repository or loading files just in time">
+          <IsoPlatform x={0} y={0} w={10} d={5} />
+          <IsoDocs x={0.8} y={3.2} count={6} z={0.25} label="Repo · 2,000 files" active={isActive('repo')} dim={isDim('repo')} />
+          <IsoDocs x={0.8} y={0.6} count={2} z={0.25} active={isActive('claudemd')} dim={isDim('claudemd')} />
+          <IsoLabel x={0.6} y={0.4} z={1.1} text="CLAUDE.md" variant={isActive('claudemd') ? 'dark' : 'pill'} />
+          <IsoBlock x={4.2} y={0} z={0.25} d={0.9} h={0.5} color="blue" icon="🔎" label="grep / glob / search" labelPos="top" active={isActive('tools')} dim={isDim('tools')} />
+          <IsoAgent x={4} y={2} z={0.25} label="Agent" active={isActive('agent')} dim={isDim('agent')} />
+          {isActive('refs') && <IsoLabel x={4.4} y={2.4} z={2.3} text="src/billing.py · tests/… · docs/api.md" variant="dark" />}
+          <IsoBlock x={7.2} y={1.2} z={0.25} w={2} d={2} h={1.8} glass color="violet" label="Context window" active={isActive('window')} dim={isDim('window')} />
+          <IsoConnector from={[1.6, 3.7, 0.4]} to={[7.2, 2.6, 0.5]} route="elbow-x" color="red" packets={4} active={isActive('preload')} dim={!isActive('preload')} label="copy ALL" />
+          <IsoConnector from={[4.5, 2, 0.7]} to={[4.7, 0.9, 0.5]} color="blue" packets={1} active={isActive('search')} dim={!isActive('search')} bidirectional />
+          <IsoConnector from={[5.2, 0.6, 0.5]} to={[7.2, 1.7, 0.7]} color="aqua" packets={1} active={isActive('load')} dim={!isActive('load')} label="1 file" />
+          <IsoConnector from={[1.6, 1.2, 0.35]} to={[7.2, 1.45, 0.45]} color="violet" active={isActive('claudemd')} dim={!isActive('claudemd')} dashed />
         </IsoScene>
       )}
     </FlowPlayer>
@@ -127,19 +122,28 @@ export function LongHorizonFlow() {
       ]}
     >
       {({ isActive, isDim }) => (
-        <IsoScene unit={40} maxHeight={380} label="A lead agent with a context window, a compaction step, a notes file and two sub-agents">
-          <IsoPlatform x={0} y={0} w={10} d={5} />
-          <IsoAgent x={1.2} y={2} z={0.25} label="Lead agent" active={isActive('agent')} dim={isDim('agent')} />
-          <IsoBlock x={3.4} y={0.6} z={0.25} w={1.8} d={1.8} h={isActive('full') ? 2.2 : 0.9} color={isActive('full') ? 'red' : 'violet'} labelPos="none" dim={isDim('window')} />
-          <IsoBlock x={3.2} y={0.4} z={0.25} w={2.2} d={2.2} h={2.4} glass color="violet" label="Context window" active={isActive('window')} dim={isDim('window')} layer={1} />
-          <IsoBlock x={6.6} y={0.7} z={0.25} h={0.6} color="yellow" icon="🗜️" label="Compaction" sublabel="summarise & restart" active={isActive('compact')} dim={isDim('compact')} />
-          <IsoConnector from={[5.4, 1.4, 0.9]} to={[6.6, 1.2, 0.6]} color="yellow" packets={2} active={isActive('compact')} dim={!isActive('compact')} bidirectional />
-          <IsoDocs x={3.6} y={3.6} z={0.25} count={3} label="NOTES.md" active={isActive('notes')} dim={isDim('notes')} />
-          <IsoConnector from={[1.8, 2.6, 0.6]} to={[3.6, 4, 0.4]} color="slate" packets={1} bidirectional active={isActive('notes')} dim={!isActive('notes')} />
-          <IsoAgent x={7.4} y={3} z={0.25} s={0.8} color="aqua" label="Sub-agent A" active={isActive('sub1')} dim={isDim('sub1')} />
-          <IsoAgent x={8.8} y={4.1} z={0.25} s={0.8} color="aqua" label="Sub-agent B" active={isActive('sub2')} dim={isDim('sub2')} />
-          <IsoConnector from={[1.8, 2.3, 0.7]} to={[7.4, 3.3, 0.6]} route="elbow-x" color="aqua" active={isActive('sub1') && !isActive('return')} dim={!isActive('sub1')} />
-          <IsoConnector from={[8.8, 4.3, 0.5]} to={[1.8, 2.6, 0.5]} route="elbow-y" color="green" packets={2} active={isActive('return')} dim={!isActive('return')} label="1–2K summary" />
+        <IsoScene unit={40} maxHeight={400} label="A lead agent with a context window, a compaction step, a notes file and two sub-agents">
+          <IsoPlatform x={0} y={0} w={10.5} d={6.4} />
+          <IsoAgent x={1} y={2.5} z={0.25} label="Lead agent" active={isActive('agent')} dim={isDim('agent')} />
+          <IsoBlock x={3.7} y={0.7} z={0.25} w={1.6} d={1.6} h={isActive('full') ? 2.1 : 0.8} color={isActive('full') ? 'red' : 'violet'} labelPos="none" dim={isDim('window')} />
+          <IsoBlock x={3.5} y={0.5} z={0.25} w={2} d={2} h={2.3} glass color="violet" label="Context window" active={isActive('window')} dim={isDim('window')} layer={1} />
+          <IsoConnector from={[1.8, 2.8, 0.7]} to={[3.5, 1.8, 0.7]} color="violet" dim={isDim('window')} />
+          <IsoBlock x={8.2} y={0.3} z={0.25} h={0.6} color="yellow" icon="🗜️" label="Compaction" sublabel="summarise & restart" active={isActive('compact')} dim={isDim('compact')} />
+          <IsoConnector from={[5.5, 1.2, 0.9]} to={[8.2, 0.8, 0.6]} color="yellow" packets={2} active={isActive('compact')} dim={!isActive('compact')} bidirectional />
+          <IsoDocs x={1} y={5} z={0.25} count={3} label="NOTES.md" active={isActive('notes')} dim={isDim('notes')} />
+          <IsoConnector from={[1.4, 3.3, 0.5]} to={[1.4, 5, 0.4]} color="slate" packets={1} bidirectional active={isActive('notes')} dim={!isActive('notes')} />
+          <IsoAgent x={6.4} y={3.8} z={0.25} s={0.8} color="aqua" label="Sub-agent A" active={isActive('sub1')} dim={isDim('sub1')} />
+          <IsoAgent x={9.2} y={3.4} z={0.25} s={0.8} color="aqua" label="Sub-agent B" active={isActive('sub2')} dim={isDim('sub2')} />
+          {isActive('return')
+            ? [
+                <IsoConnector key="r1" from={[6.4, 4.1, 0.5]} to={[1.8, 2.9, 0.5]} color="green" packets={2} active />,
+                <IsoLabel key="r3" x={1.4} y={2.9} z={2.5} text="📄 1–2K summaries" variant="dark" />,
+                <IsoConnector key="r2" from={[9.2, 3.7, 0.5]} to={[1.8, 3.2, 0.5]} color="green" packets={2} active />,
+              ]
+            : [
+                <IsoConnector key="d1" from={[1.8, 2.9, 0.5]} to={[6.4, 4.1, 0.5]} color="aqua" packets={1} active={isActive('sub1')} dim={!isActive('sub1')} />,
+                <IsoConnector key="d2" from={[1.8, 3.2, 0.5]} to={[9.2, 3.7, 0.5]} color="aqua" packets={1} active={isActive('sub2')} dim={!isActive('sub2')} />,
+              ]}
         </IsoScene>
       )}
     </FlowPlayer>
