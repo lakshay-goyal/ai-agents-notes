@@ -41,7 +41,7 @@ export function TrifectaToggle() {
     .join('+')
   const v = VERDICT[keyStr]
   const all = v.tone === 'bad'
-  const pos: Record<Key, [number, number]> = { data: [0.6, 3.6], untrusted: [3.6, 0.2], external: [6.6, 3.6] }
+  const pos: Record<Key, [number, number]> = { data: [0.2, 4.4], untrusted: [4.4, 0.2], external: [5, 5] }
 
   return (
     <figure className="not-prose my-10">
@@ -74,14 +74,14 @@ export function TrifectaToggle() {
 
         <div className="paper-dots mt-4 rounded-2xl">
           <IsoScene unit={40} maxHeight={300} label="Three capability pillars around an agent; when all three are on, a warning appears.">
-            <IsoPlatform x={-0.4} y={-0.4} w={8.8} d={5.8} color={all ? '#fde9e9' : '#f3efe6'} />
+            <IsoPlatform x={-0.4} y={-0.4} w={6.8} d={6.8} color={all ? '#fde9e9' : '#f3efe6'} />
             {LEGS.map((l) => {
               const [x, y] = pos[l.key]
               return (
                 <IsoConnector
                   key={'c' + l.key}
                   from={[x + 0.5, y + 0.5, 0.8]}
-                  to={[3.6, 2.6, 0.9]}
+                  to={[3, 3, 0.9]}
                   color={all ? 'red' : l.color}
                   arrow={false}
                   animated={on[l.key]}
@@ -106,8 +106,8 @@ export function TrifectaToggle() {
                 />
               )
             })}
-            <IsoAgent x={3.1} y={2.1} z={0.25} label={all ? 'Agent 😱' : 'Agent'} float active={all} color={all ? 'red' : 'violet'} />
-            {all && <IsoLabel x={3.6} y={2.6} z={2.6} text="⚠️ Data can be exfiltrated" variant="dark" />}
+            <IsoAgent x={2.5} y={2.5} z={0.25} label={all ? 'Agent 😱' : 'Agent'} float active={all} color={all ? 'red' : 'violet'} />
+            {all && <IsoLabel x={3} y={3} z={2.7} text="⚠️ Data can be exfiltrated" variant="dark" />}
           </IsoScene>
         </div>
 

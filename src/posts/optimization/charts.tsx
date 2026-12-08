@@ -43,8 +43,8 @@ export function TokensPerStepChart() {
           <YAxis {...axisProps} tickFormatter={(v: number) => `${v / 1000}k`} />
           <Tooltip {...tooltipProps} formatter={(v) => `${Number(v).toLocaleString()} tokens`} />
           <Legend {...legendProps} />
-          <Bar dataKey="resent" name="Re-sent history (cacheable)" stackId="a" fill={SERIES[0]} />
-          <Bar dataKey="fresh" name="New this step" stackId="a" fill={SERIES[1]} radius={[4, 4, 0, 0]} />
+          <Bar dataKey="resent" name="Re-sent history (cacheable)" stackId="a" fill={SERIES[0]} isAnimationActive={false} />
+          <Bar dataKey="fresh" name="New this step" stackId="a" fill={SERIES[1]} radius={[4, 4, 0, 0]} isAnimationActive={false} />
         </BarChart>
       </ResponsiveContainer>
     </ChartCard>
@@ -90,8 +90,8 @@ export function CumulativeCostChart() {
           <YAxis {...axisProps} tickFormatter={(v: number) => `$${v.toFixed(2)}`} />
           <Tooltip {...tooltipProps} formatter={(v) => `$${Number(v).toFixed(3)}`} />
           <Legend {...legendProps} />
-          <Line dataKey="noCache" name="No caching" stroke={SERIES[0]} strokeWidth={2} dot={{ r: 3 }} />
-          <Line dataKey="cache" name="Prompt caching" stroke={SERIES[1]} strokeWidth={2} dot={{ r: 3 }} />
+          <Line dataKey="noCache" name="No caching" stroke={SERIES[0]} strokeWidth={2} dot={{ r: 3 }} isAnimationActive={false} />
+          <Line dataKey="cache" name="Prompt caching" stroke={SERIES[1]} strokeWidth={2} dot={{ r: 3 }} isAnimationActive={false} />
         </LineChart>
       </ResponsiveContainer>
     </ChartCard>
@@ -163,8 +163,8 @@ export function ParetoChart() {
           <ZAxis range={[90, 90]} />
           <Tooltip content={<PtTip />} cursor={{ strokeDasharray: '3 3' }} />
           <Legend {...legendProps} />
-          <Scatter name="Single model (effort varies)" data={singles} fill={SERIES[0]} />
-          <Scatter name="Cascades & distilled" data={tuned} fill={SERIES[1]} />
+          <Scatter name="Single model (effort varies)" data={singles} fill={SERIES[0]} isAnimationActive={false} />
+          <Scatter name="Cascades & distilled" data={tuned} fill={SERIES[1]} isAnimationActive={false} />
           <Scatter
             name="Pareto frontier"
             data={frontier}
@@ -172,6 +172,7 @@ export function ParetoChart() {
             line={{ stroke: SERIES[2], strokeWidth: 2, strokeDasharray: '5 5' }}
             shape={() => <g />}
             legendType="line"
+            isAnimationActive={false}
           />
         </ScatterChart>
       </ResponsiveContainer>

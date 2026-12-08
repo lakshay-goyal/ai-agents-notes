@@ -152,7 +152,7 @@ export default function Post() {
           ['Cache write price', <>1.25× (5-min TTL) · 2× (1-hour TTL)</>, '1.25× (30-min default) · 2.5× (12-hour option)'],
           ['Lifetime', '5 min default, refreshed by every hit; 1 h option', '30 min default; 12 h option'],
           ['Minimum prefix', '512–4,096 tokens depending on model', '1,024 tokens'],
-          ['Check it worked', <><code>usage.cache_read_input_tokens</code></>, <><code>usage.prompt_tokens_details.cached_tokens</code></>],
+          ['Check it worked', <><code>usage.cache_read_input_tokens</code></>, <>usage → <code>cached_tokens</code></>],
         ]}
         caption="Multipliers are relative to that model's normal input price. Older OpenAI models cache automatically with no write surcharge but shorter/variable retention. Always confirm on the pricing pages linked at the end."
       />
@@ -166,14 +166,14 @@ export default function Post() {
       <CodeBlock
         lang="python"
         title="cached_agent.py"
-        highlight={[13, 14, 15, 16]}
+        highlight={[15, 17]}
         code={`
 import anthropic
 
 client = anthropic.Anthropic()
 
 # 1) Everything STABLE goes first and never changes byte-for-byte:
-SYSTEM = open("prompts/support_agent.md").read()   # no timestamps, no user names in here!
+SYSTEM = open("prompts/support_agent.md").read()   # no timestamps or names in here!
 TOOLS = load_tools()   # same tools, same order, every call (sort them!)
 
 def agent_step(messages: list[dict]):
@@ -181,18 +181,20 @@ def agent_step(messages: list[dict]):
         model="claude-sonnet-5-5",
         max_tokens=8000,
         tools=TOOLS,
-        # 2) An explicit breakpoint at the end of the static prefix (tools + system)...
+        # 2) explicit breakpoint at the end of the static prefix (tools + system)
         system=[{"type": "text", "text": SYSTEM, "cache_control": {"type": "ephemeral"}}],
-        # 3) ...plus automatic caching, which moves a breakpoint along the growing conversation.
+        # 3) automatic caching: a breakpoint that follows the growing conversation
         cache_control={"type": "ephemeral"},
-        messages=messages,   # 4) volatile stuff (today's date, user profile) goes in here, at the END
+        # 4) volatile stuff (today's date, user profile) goes in messages, at the END
+        messages=messages,
     )
 
 resp = agent_step(messages)
 u = resp.usage
 print(f"written={u.cache_creation_input_tokens} read={u.cache_read_input_tokens} "
       f"uncached={u.input_tokens} out={u.output_tokens}")
-# Healthy loop: after step 1, 'read' dwarfs 'uncached'. If 'read' stays 0, something is breaking the prefix.
+# Healthy loop: after step 1, 'read' dwarfs 'uncached'.
+# If 'read' stays 0, something is changing the prefix on every call.
 `}
         caption="Prefix order is tools → system → messages. Anything that changes early (a datetime, a shuffled tool list, a different model) breaks the cache for everything after it."
       />
@@ -271,7 +273,10 @@ def ask(model: str, question: str, effort: str) -> dict:
     resp = client.messages.create(
         model=model,
         max_tokens=4000,
-        output_config={"effort": effort, "format": {"type": "json_schema", "schema": SCHEMA}},
+        output_config={
+            "effort": effort,
+            "format": {"type": "json_schema", "schema": SCHEMA},
+        },
         messages=[{"role": "user", "content": question}],
     )
     text = next(b.text for b in resp.content if b.type == "text")
@@ -279,13 +284,18 @@ def ask(model: str, question: str, effort: str) -> dict:
 
 def passes_checks(draft: dict) -> bool:
     # Cheap, deterministic checks first; an LLM judge only if you must.
-    return (not draft["needs_escalation"]) and draft["confidence"] >= 0.8 and len(draft["answer"]) > 0
+    return (
+        not draft["needs_escalation"]
+        and draft["confidence"] >= 0.8
+        and len(draft["answer"]) > 0
+    )
 
 def answer(question: str) -> dict:
     draft = ask(SMALL, question, effort="low")
     if passes_checks(draft):
         return {"model": SMALL, **draft}
-    return {"model": BIG, **ask(BIG, question, effort="high")}   # escalate only the hard ones
+    # escalate only the hard ones
+    return {"model": BIG, **ask(BIG, question, effort="high")}
 `}
         caption="Self-reported confidence is a weak signal on its own. Prefer real checks (tests pass, schema validates, citations resolve) and calibrate the threshold on your eval set."
       />
@@ -375,22 +385,26 @@ import anthropic
 client = anthropic.AsyncAnthropic()
 
 async def run_tool(block) -> dict:
+    out = {"type": "tool_result", "tool_use_id": block.id}
     try:
-        result = await TOOL_IMPLS[block.name](**block.input)   # your async tool functions
-        return {"type": "tool_result", "tool_use_id": block.id, "content": str(result)}
+        fn = TOOL_IMPLS[block.name]            # your async tool functions
+        out["content"] = str(await fn(**block.input))
     except Exception as e:
-        return {"type": "tool_result", "tool_use_id": block.id, "content": f"Error: {e}", "is_error": True}
+        out |= {"content": f"Error: {e}", "is_error": True}   # never drop a result
+    return out
 
 async def step(messages, tools):
     resp = await client.messages.create(
-        model="claude-sonnet-5-5", max_tokens=8000, tools=tools, messages=messages,
+        model="claude-sonnet-5-5", max_tokens=8000,
+        tools=tools, messages=messages,
     )
     messages.append({"role": "assistant", "content": resp.content})
     calls = [b for b in resp.content if b.type == "tool_use"]
     if calls:
         # Run ALL tool calls concurrently...
         results = await asyncio.gather(*(run_tool(c) for c in calls))
-        # ...and return ALL results in ONE user message (splitting them teaches the model to stop parallelising).
+        # ...and return ALL results in ONE user message
+        # (splitting them teaches the model to stop calling tools in parallel).
         messages.append({"role": "user", "content": list(results)})
     return resp
 `}
@@ -437,19 +451,25 @@ batch = client.messages.batches.create(
             params=MessageCreateParamsNonStreaming(
                 model="claude-haiku-5-5",
                 max_tokens=1024,
-                system=[{"type": "text", "text": TRIAGE_PROMPT, "cache_control": {"type": "ephemeral"}}],
+                system=[{
+                    "type": "text",
+                    "text": TRIAGE_PROMPT,                  # same for every request
+                    "cache_control": {"type": "ephemeral"}, # stacks with -50%
+                }],
                 messages=[{"role": "user", "content": t.body}],
             ),
         )
         for t in yesterdays_tickets   # up to 100,000 requests per batch
     ]
 )
-print(batch.id, batch.processing_status)   # poll later with client.messages.batches.retrieve(batch.id)
+print(batch.id, batch.processing_status)
+# poll later with client.messages.batches.retrieve(batch.id)
 
 # Later (e.g. a cron job):
 for r in client.messages.batches.results(batch.id):
     if r.result.type == "succeeded":
-        save(r.custom_id, r.result.message)   # results arrive in ANY order — key by custom_id
+        # results arrive in ANY order: key by custom_id
+        save(r.custom_id, r.result.message)
 `}
       />
 
@@ -470,17 +490,20 @@ for r in client.messages.batches.results(batch.id):
         code={`
 import numpy as np
 
-THRESHOLD = 0.93   # tune on real traffic! too low => wrong answers served confidently
+# Tune on real traffic! Too low => wrong answers served confidently.
+THRESHOLD = 0.93
 
 def cached_answer(question: str, tenant_id: str) -> str:
     q_vec = embed(question)                                   # any embedding model
-    hit = vector_db.nearest(q_vec, filter={"tenant": tenant_id, "kb_version": KB_VERSION})
+    hit = vector_db.nearest(q_vec, filter={"tenant": tenant_id, "kb": KB_VERSION})
     if hit and cosine(q_vec, hit.vector) >= THRESHOLD:
         metrics.incr("semantic_cache.hit")
         return hit.answer                                     # no LLM call at all
     answer = run_agent(question)
-    if is_cacheable(question, answer):                        # never cache personal / time-sensitive answers
-        vector_db.upsert(vector=q_vec, answer=answer, tenant=tenant_id, kb_version=KB_VERSION, ttl=86_400)
+    # never cache personal, action-taking or time-sensitive answers
+    if is_cacheable(question, answer):
+        vector_db.upsert(vector=q_vec, answer=answer, tenant=tenant_id,
+                         kb=KB_VERSION, ttl=86_400)
     return answer
 
 def cosine(a, b):
@@ -562,15 +585,18 @@ def cosine(a, b):
         code={`
 import dspy
 
-dspy.configure(lm=dspy.LM("anthropic/claude-haiku-5-5"))          # the cheap model we want to make good
-reflection_lm = dspy.LM("anthropic/claude-opus-5-5")               # a strong model writes better prompts
+# the cheap model we want to make good:
+dspy.configure(lm=dspy.LM("anthropic/claude-haiku-5-5"))
+# a strong model reads failures and writes better prompts:
+reflection_lm = dspy.LM("anthropic/claude-opus-5-5")
 
 triage = dspy.ChainOfThought("ticket -> category, priority")
 
 def metric(gold, pred, trace=None, pred_name=None, pred_trace=None):
     score = float(pred.category == gold.category and pred.priority == gold.priority)
     feedback = "correct" if score else f"expected {gold.category}/{gold.priority}"
-    return dspy.Prediction(score=score, feedback=feedback)          # GEPA learns from the text feedback
+    # GEPA learns from the text feedback, not just the score
+    return dspy.Prediction(score=score, feedback=feedback)
 
 optimizer = dspy.GEPA(metric=metric, auto="light", reflection_lm=reflection_lm)
 optimized = optimizer.compile(triage, trainset=train, valset=val)
@@ -647,7 +673,7 @@ optimized.save("triage_v2.json")   # then re-run your full eval before shipping!
           ['Avg model calls per conversation', '11.4', '7.1', <Badge color="green">−38%</Badge>],
           ['Avg input tokens per call', '31k', '14k', <Badge color="green">−55%</Badge>],
           ['Cache hit rate (input)', '0%', '86%', <Badge color="green">+86 pts</Badge>],
-          ['p50 / p95 time to final answer', '14s / 38s', '7s / 17s', <Badge color="green">~−50%</Badge>],
+          ['p50 / p95 time to final answer', '14s / 38s', '7s / 17s', <Badge color="green">≈ −50%</Badge>],
           ['Eval: resolved correctly', '81.0%', '82.5%', <Badge color="blue">+1.5 (within noise)</Badge>],
           ['Eval: safety/policy violations', '0.4%', '0.4%', <Badge color="blue">unchanged</Badge>],
         ]}
@@ -692,7 +718,8 @@ optimized.save("triage_v2.json")   # then re-run your full eval before shipping!
             lang: 'markdown',
             code: `## Before you touch anything
 - [ ] Eval suite runs in CI and reports success, cost/task, p50/p95, steps
-- [ ] Every LLM call logs usage (input / cache_read / cache_write / output), model, latency
+- [ ] Every LLM call logs usage (input/cache_read/cache_write/output)
+      plus model and latency
 
 ## Free wins (no quality risk)
 - [ ] Stable prefix: tools sorted, no timestamps/IDs in system prompt

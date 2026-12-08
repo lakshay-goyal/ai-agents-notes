@@ -7,7 +7,6 @@ import {
   IsoCylinder,
   IsoDatabase,
   IsoDocs,
-  IsoGrid,
   IsoLabel,
   IsoOrb,
   IsoPerson,
@@ -23,35 +22,34 @@ import {
 
 export function CastleScene() {
   return (
-    <IsoScene unit={40} maxHeight={520} label="An agent drawn as a castle: secrets, private data and tools inside the walls; users, untrusted content and the internet outside.">
-      <IsoGrid x={-3} y={-1} cols={18} rows={14} />
+    <IsoScene unit={46} maxHeight={560} label="An agent drawn as a castle: secrets, private data and tools inside the walls; users, untrusted content and the internet outside.">
       {/* castle ground */}
-      <IsoPlatform x={2} y={1} w={9} d={8} color="#f3efe6" />
-      <IsoText x={2.4} y={8.6} z={0.25} text="TRUST BOUNDARY · YOUR INFRA" size={11} color="#b9ae9c" />
+      <IsoPlatform x={0} y={0} w={10} d={8} color="#f3efe6" />
+      <IsoText x={0.8} y={7.75} z={0.25} text="TRUST BOUNDARY · YOUR INFRA" size={11} color="#b9ae9c" />
       {/* back walls + towers */}
-      <IsoBlock x={2} y={1} z={0.25} w={9} d={0.35} h={0.8} color="slate" shine={false} />
-      <IsoBlock x={2} y={1.35} z={0.25} w={0.35} d={7.65} h={0.8} color="slate" shine={false} />
-      <IsoCylinder x={2.2} y={1.2} z={0.25} r={0.45} h={1.5} color="slate" />
-      <IsoCylinder x={10.8} y={1.2} z={0.25} r={0.45} h={1.5} color="slate" />
-      <IsoCylinder x={2.2} y={8.8} z={0.25} r={0.45} h={1.5} color="slate" />
+      <IsoBlock x={0} y={0} z={0.25} w={10} d={0.3} h={0.7} color="slate" shine={false} />
+      <IsoBlock x={0} y={0.3} z={0.25} w={0.3} d={7.7} h={0.7} color="slate" shine={false} />
+      <IsoCylinder x={0.2} y={0.2} z={0.25} r={0.42} h={1.4} color="slate" />
+      <IsoCylinder x={9.8} y={0.2} z={0.25} r={0.42} h={1.4} color="slate" />
+      <IsoCylinder x={0.2} y={7.8} z={0.25} r={0.42} h={1.4} color="slate" />
 
       {/* inside */}
-      <IsoBlock x={3.4} y={2.4} z={0.25} color="yellow" icon="🔑" label="Secrets" sublabel="API keys, tokens" />
-      <IsoDatabase x={9} y={3} z={0.25} label="Private data" sublabel="DB, inbox, files" />
-      <IsoAgent x={6} y={4.6} z={0.25} label="The agent" sublabel="LLM + loop" float />
-      <IsoBlock x={8.4} y={6.6} z={0.25} w={1.2} color="blue" icon="🛠️" label="Tools" sublabel="shell, email, APIs" />
-      <IsoDocs x={3.6} y={6.4} z={0.25} label="Memory" sublabel="long-term notes" />
+      <IsoBlock x={8.6} y={2} z={0.25} color="yellow" icon="🔑" label="Secrets" sublabel="API keys, tokens" />
+      <IsoDatabase x={7} y={3.6} z={0.25} label="Private data" sublabel="DB, inbox, files" />
+      <IsoAgent x={3} y={2.6} z={0.25} label="The agent" sublabel="LLM + loop" float />
+      <IsoBlock x={4} y={6.3} z={0.25} w={1.1} color="blue" icon="🛠️" label="Tools" sublabel="shell, email, APIs" />
+      <IsoDocs x={0.6} y={5.4} z={0.25} label="Memory" sublabel="long-term notes" />
 
       {/* outside */}
-      <IsoPerson x={-1} y={4.5} label="User" sublabel="mostly trusted" />
-      <IsoDocs x={14} y={8.5} count={4} label="Untrusted content" sublabel="web, email, PDFs, tool output" />
-      <IsoPerson x={15.5} y={11.5} color="red" label="Attacker" sublabel="writes that content" />
-      <IsoCloud x={15} y={1} z={2} icon="🌍" label="The outside world" sublabel="internet, 3rd-party APIs" />
+      <IsoPerson x={-3} y={3.5} label="User" sublabel="mostly trusted" />
+      <IsoDocs x={13} y={7.5} count={4} label="Untrusted content" sublabel="web, email, PDFs, tool output" />
+      <IsoPerson x={16.8} y={8.1} color="red" label="Attacker" sublabel="writes that content" />
+      <IsoCloud x={14} y={-1.5} z={2} icon="🌍" label="The outside world" sublabel="internet, 3rd-party APIs" />
 
-      <IsoConnector from={[-0.6, 4.6, 0.7]} to={[5.9, 5, 0.9]} color="orange" label="prompts" />
-      <IsoConnector from={[13.8, 8.8, 0.5]} to={[7.1, 5.4, 0.9]} color="red" packets={2} label="injected text" />
-      <IsoConnector from={[7.2, 4.6, 1.1]} to={[14.6, 1.4, 2.2]} color="blue" dashed label="egress" />
-      <IsoConnector from={[15.5, 11.2, 0.8]} to={[14.6, 9.4, 0.4]} color="red" arrow />
+      <IsoConnector from={[-2.6, 3.6, 0.7]} to={[2.9, 3.1, 0.9]} color="orange" label="prompts" />
+      <IsoConnector from={[12.8, 7.8, 0.5]} to={[4.1, 3.4, 0.9]} color="red" packets={2} />
+      <IsoConnector from={[4, 2.6, 1.1]} to={[13.6, -1.2, 2.2]} color="blue" label="egress" />
+      <IsoConnector from={[16.4, 8.1, 0.6]} to={[14.1, 7.9, 0.4]} color="red" />
     </IsoScene>
   )
 }
@@ -100,14 +98,14 @@ export function InjectionFlow() {
         const defended = step === injectionSteps.length - 1
         return (
           <IsoScene unit={42} maxHeight={400} label="Indirect prompt injection: attacker, poisoned page, agent, private data, attacker server.">
-            <IsoPlatform x={-0.5} y={-0.5} w={12} d={8} />
+            <IsoPlatform x={-0.5} y={-0.5} w={13.5} d={7.5} />
             <IsoConnector from={[0.6, 0.6, 0.6]} to={[3, 0.6, 0.6]} color="red" active={isActive('c-plant')} dim={isDim('c-plant')} />
             <IsoConnector from={[0.6, 5, 0.6]} to={[4.6, 5, 0.8]} color="orange" active={isActive('c-user')} dim={isDim('c-user')} />
             <IsoConnector from={[3.6, 1.3, 0.6]} to={[5, 4.4, 0.8]} color="red" active={isActive('c-fetch')} dim={isDim('c-fetch')} />
             <IsoConnector from={[5.6, 4.6, 0.9]} to={[8.6, 1.4, 0.6]} color="aqua" active={isActive('c-data')} dim={isDim('c-data')} />
             <IsoConnector
               from={[5.9, 5.4, 0.9]}
-              to={defended ? [8.3, 5.6, 0.7] : [10.4, 5.7, 1.4]}
+              to={defended ? [8.4, 4.7, 0.7] : [11.9, 4.1, 1.6]}
               color={defended ? 'green' : 'red'}
               active={isActive('c-exfil') || defended}
               dim={!defended && isDim('c-exfil')}
@@ -117,8 +115,8 @@ export function InjectionFlow() {
             <IsoPerson x={0.5} y={5} z={0.25} label="User" active={isActive('user')} dim={isDim('user')} />
             <IsoAgent x={4.8} y={4.6} z={0.25} label="Agent" active={isActive('agent')} dim={isDim('agent')} />
             <IsoDatabase x={9} y={1} z={0.25} label="Private invoices" active={isActive('data')} dim={isDim('data')} />
-            <IsoBlock x={8.3} y={5.2} z={0.25} w={0.5} d={1} h={1.3} color="green" icon="🛡️" label="Egress filter" active={isActive('guard')} dim={!defended} />
-            <IsoCloud x={11.2} y={6.2} z={1.3} icon="🕵️" label="evil.example" active={isActive('evil')} dim={isDim('evil') || defended} />
+            <IsoBlock x={8.5} y={4.2} z={0.25} w={0.5} d={1} h={1.3} color="green" icon="🛡️" label="Egress filter" active={isActive('guard')} dim={!defended} />
+            <IsoCloud x={12.5} y={4.4} z={1.3} icon="🕵️" label="evil.example" active={isActive('evil')} dim={isDim('evil') || defended} />
           </IsoScene>
         )
       }}
@@ -148,9 +146,9 @@ export function DefenceLayersScene() {
       {LAYERS.map((l, i) => (
         <IsoText key={'t' + l.name} x={i + 0.45} y={S - i - 0.3} z={0.32 * (i + 1)} text={l.name} size={10.5} color="#7a7488" />
       ))}
-      <IsoAgent x={S / 2 - 0.5} y={S / 2 - 0.5} z={0.32 * LAYERS.length} label="Agent" sublabel="assume it can be fooled" float />
+      <IsoAgent x={S / 2 - 0.5} y={S / 2 - 0.5} z={0.32 * LAYERS.length} label="Agent" sublabel="assume it can be fooled" labelPos="top" float />
       <IsoServer x={S + 2.2} y={1} s={0.9} label="Audit log" sublabel="every tool call" />
-      <IsoBlock x={S + 2.2} y={4.4} h={0.6} color="yellow" icon="⏱️" label="Rate & spend caps" />
+      <IsoBlock x={S + 1.2} y={6.2} h={0.6} color="yellow" icon="⏱️" label="Rate & spend caps" />
       <IsoPerson x={-2.6} y={S - 2} color="red" label="Injected text" />
       <IsoConnector from={[-2.2, S - 2, 0.6]} to={[1.4, S - 4, 0.9]} color="red" packets={2} />
       <IsoLabel x={1.6} y={S - 4.2} z={1.8} text="🧱 blocked at layer after layer" variant="dark" />
@@ -194,21 +192,20 @@ export function CamelFlow() {
   return (
     <FlowPlayer title="Separating control flow from data flow (dual LLM → CaMeL)" steps={camelSteps}>
       {({ isActive, isDim }) => (
-        <IsoScene unit={42} maxHeight={400} label="CaMeL-style architecture: privileged planner LLM, interpreter with policies, quarantined LLM, tools and untrusted data.">
-          <IsoPlatform x={-0.5} y={-0.5} w={12.5} d={7} />
-          <IsoPlatform x={6.4} y={3.6} w={5.4} d={2.8} z={0.25} h={0.08} color="#fde9e9" />
-          <IsoText x={6.6} y={6.25} z={0.33} text="UNTRUSTED ZONE" size={10} color="#d98a8a" />
-          <IsoConnector from={[0.8, 1.5, 0.6]} to={[2.6, 1.5, 0.9]} color="orange" active={isActive('c-up')} dim={isDim('c-up')} />
-          <IsoConnector from={[3.6, 1.5, 0.9]} to={[5.6, 1.5, 0.7]} color="violet" label="plan / code" active={isActive('c-plan')} dim={isDim('c-plan')} />
-          <IsoConnector from={[6.8, 1.2, 0.7]} to={[9, 0.6, 0.7]} color="blue" bidirectional arrow={false} active={isActive('c-tools')} dim={isDim('c-tools')} />
-          <IsoConnector from={[6.6, 2.4, 0.6]} to={[7.6, 4.3, 0.7]} color="orange" bidirectional arrow={false} active={isActive('c-q')} dim={isDim('c-q')} />
-          <IsoPerson x={0.4} y={1.5} z={0.25} label="User" active={isActive('user')} dim={isDim('user')} />
-          <IsoOrb x={3.1} y={1.5} z={0.7} icon="🧠" label="Privileged LLM" sublabel="plans, never sees data" active={isActive('p')} dim={isDim('p')} />
-          <IsoBlock x={5.6} y={0.9} z={0.25} w={1.2} d={1.2} color="violet" icon="⚙️" label="Interpreter" active={isActive('interp')} dim={isDim('interp')} />
-          <IsoBlock x={5.6} y={-0.35} z={0.25} w={1.2} d={0.5} h={0.5} color="green" topText="POLICY" active={isActive('policy')} dim={isDim('policy')} labelPos="none" />
-          <IsoBlock x={9.2} y={0} z={0.25} w={1.2} color="blue" icon="🛠️" label="Tools" active={isActive('tools')} dim={isDim('tools')} />
-          <IsoOrb x={8} y={4.8} z={0.6} color="orange" icon="🔒" label="Quarantined LLM" sublabel="no tools" active={isActive('q')} dim={isDim('q')} />
-          <IsoDocs x={10.4} y={4.4} z={0.33} label="Untrusted email" active={isActive('docs')} dim={isDim('docs')} />
+        <IsoScene unit={42} maxHeight={420} label="CaMeL-style architecture: privileged planner LLM, interpreter with policies, quarantined LLM, tools and untrusted data.">
+          <IsoPlatform x={-0.8} y={0} w={15} d={7.5} />
+          <IsoPlatform x={8.4} y={3.6} w={5.6} d={3.4} z={0.25} h={0.08} color="#fde9e9" />
+          <IsoConnector from={[0.4, 4, 0.6]} to={[2.1, 3.6, 0.9]} color="orange" active={isActive('c-up')} dim={isDim('c-up')} />
+          <IsoConnector from={[3, 3.4, 0.9]} to={[5, 3.1, 0.7]} color="violet" label="plan / code" active={isActive('c-plan')} dim={isDim('c-plan')} />
+          <IsoConnector from={[6.2, 2.8, 0.7]} to={[8.5, 1.5, 0.7]} color="blue" bidirectional arrow={false} active={isActive('c-tools')} dim={isDim('c-tools')} />
+          <IsoConnector from={[6.1, 3.6, 0.6]} to={[9.3, 4.9, 0.8]} color="orange" bidirectional arrow={false} active={isActive('c-q')} dim={isDim('c-q')} />
+          <IsoPerson x={0} y={4} z={0.25} label="User" active={isActive('user')} dim={isDim('user')} />
+          <IsoOrb x={2.5} y={3.5} z={0.7} icon="🧠" label="Privileged LLM" sublabel="plans, never sees data" active={isActive('p')} dim={isDim('p')} />
+          <IsoBlock x={5} y={2.5} z={0.25} w={1.2} d={1.2} color="violet" icon="⚙️" label="Interpreter" active={isActive('interp')} dim={isDim('interp')} />
+          <IsoBlock x={5.2} y={0.8} z={0.25} w={1.3} d={0.6} h={0.45} color="green" topText="POLICY" active={isActive('policy')} dim={isDim('policy')} labelPos="none" />
+          <IsoBlock x={8.5} y={1} z={0.25} w={1.2} color="blue" icon="🛠️" label="Tools" active={isActive('tools')} dim={isDim('tools')} />
+          <IsoOrb x={9.8} y={5} z={0.6} color="orange" icon="🔒" label="Quarantined LLM" sublabel="no tools · red = untrusted zone" active={isActive('q')} dim={isDim('q')} />
+          <IsoDocs x={12.2} y={4.2} z={0.33} label="Untrusted email" active={isActive('docs')} dim={isDim('docs')} />
         </IsoScene>
       )}
     </FlowPlayer>

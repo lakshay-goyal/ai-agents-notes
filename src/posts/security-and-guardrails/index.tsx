@@ -524,7 +524,7 @@ export default function Post() {
         Here’s the pattern most production agents converge on: the LLM <em>proposes</em> tool calls, and a small, boring piece of code <em>disposes</em>. Deny by
         default, check the user’s scopes and the arguments, rate-limit, require approval when the risk is high or the session is tainted, and log everything.
       </p>
-      <CodeBlock lang="python" title="guarded_tools.py" code={PERMISSION_WRAPPER} highlight={[108, 109, 110, 111]} />
+      <CodeBlock lang="python" title="guarded_tools.py" code={PERMISSION_WRAPPER} highlight={[71, 72, 73, 74, 75]} />
 
       <h3>🧹 Input & output guardrails</h3>
       <p>

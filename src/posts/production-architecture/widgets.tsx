@@ -7,13 +7,13 @@ import { ChartCard, SERIES, axisProps, gridProps, legendProps, tooltipProps } fr
 /* -------------------------------------------------------------------------- */
 
 const timeoutData = [
-  { name: 'AWS API Gateway (REST, default)', limit: 29 },
-  { name: 'Heroku router', limit: 30 },
-  { name: 'AWS ALB idle timeout (default)', limit: 60 },
-  { name: 'Cloudflare proxy (default)', limit: 100 },
-  { name: 'Chat answer', agent: 8 },
-  { name: 'Research task (10 tool calls)', agent: 180 },
-  { name: 'Coding / data-analysis task', agent: 600 },
+  { name: 'AWS API Gateway (REST)', limit: 29, agent: 0 },
+  { name: 'Heroku router', limit: 30, agent: 0 },
+  { name: 'AWS ALB idle timeout', limit: 60, agent: 0 },
+  { name: 'Cloudflare proxy', limit: 100, agent: 0 },
+  { name: 'Agent: chat answer', limit: 0, agent: 8 },
+  { name: 'Agent: research task', limit: 0, agent: 180 },
+  { name: 'Agent: coding task', limit: 0, agent: 600 },
 ]
 
 export function TimeoutChart() {
@@ -27,11 +27,11 @@ export function TimeoutChart() {
         <BarChart data={timeoutData} layout="vertical" margin={{ left: 8, right: 16 }}>
           <CartesianGrid {...gridProps} vertical horizontal={false} />
           <XAxis type="number" {...axisProps} unit=" s" />
-          <YAxis type="category" dataKey="name" {...axisProps} width={210} />
-          <Tooltip {...tooltipProps} formatter={(v) => `${v} s`} />
+          <YAxis type="category" dataKey="name" {...axisProps} width={170} />
+          <Tooltip {...tooltipProps} formatter={(v) => (v ? `${v} s` : '—')} />
           <Legend {...legendProps} />
-          <Bar dataKey="limit" name="Request timeout of a common proxy" stackId="a" fill={SERIES[0]} radius={[0, 4, 4, 0]} />
-          <Bar dataKey="agent" name="Typical agent run (illustrative)" stackId="a" fill={SERIES[1]} radius={[0, 4, 4, 0]} />
+          <Bar dataKey="limit" name="Request timeout of a common proxy" stackId="a" isAnimationActive={false} fill={SERIES[0]} radius={[0, 4, 4, 0]} />
+          <Bar dataKey="agent" name="Typical agent run (illustrative)" stackId="a" isAnimationActive={false} fill={SERIES[1]} radius={[0, 4, 4, 0]} />
         </BarChart>
       </ResponsiveContainer>
     </ChartCard>

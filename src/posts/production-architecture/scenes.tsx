@@ -11,7 +11,6 @@ import {
   IsoPlatform,
   IsoScene,
   IsoServer,
-  IsoText,
   type IsoColor,
   type Vec3,
 } from '@/kit'
@@ -98,50 +97,89 @@ function Pipe({
   return <IsoConnector from={from} to={to} via={via} route={route} color={color} active={active} dim={dim} bidirectional={bidirectional} packets={packets} />
 }
 
+/** screen-aligned placement: c = columns (screen →), r = rows (screen ↓) */
+const at = (c: number, r: number): [number, number] => [(r + c) / 2, (r - c) / 2]
+const v = (c: number, r: number, z = 0.65): Vec3 => [...at(c, r), z]
+const pt = (c: number, r: number) => {
+  const [x, y] = at(c, r)
+  return { x, y }
+}
+
+function Tile({ c, r, w = 1.5, d = 1.5, color }: { c: number; r: number; w?: number; d?: number; color: string }) {
+  const [X, Y] = at(c, r)
+  return <IsoPlatform x={X - w / 2} y={Y - d / 2} w={w} d={d} color={color} />
+}
+
+const EDGE = '#fbe6d8'
+const CORE = '#ebe6fb'
+const COMPUTE = '#dcf1ea'
+const DATA = '#e1ecfa'
+
 export function CityFlow() {
+  // column / row of every building
+  const C = { user: -9, gateway: -5.4, api: -1.8, queue: 1.8, workers: 5.4, sandbox: 9 }
+  const TOP = 1.5
+  const MID = 8
+  const BOT = 14.5
+  const HI = (TOP + MID) / 2
+  const LO = (MID + BOT) / 2
   return (
-    <div className="lg:-mx-24 xl:-mx-40">
+    <div className="lg:-mx-8 2xl:-mx-16">
       <FlowPlayer title="🏙️ The agent city — follow one request" steps={citySteps}>
         {(ctx) => {
           const { isActive, isDim } = ctx
           const p = (id: string) => ({ active: isActive(id), dim: isDim(id) })
+          const box = (c: number, r: number, w = 1, d = 1) => {
+            const [X, Y] = at(c, r)
+            return { x: X - w / 2, y: Y - d / 2 }
+          }
           return (
-            <IsoScene unit={40} maxHeight={600} label="Reference architecture for a production AI agent">
-              <IsoPlatform x={-0.8} y={-0.2} w={16.4} d={11} />
-              <IsoText x={-0.4} y={10.5} z={0.25} text="EDGE" size={13} color="#b9ae9c" />
-              <IsoText x={4.2} y={10.5} z={0.25} text="CORE SERVICES" size={13} color="#b9ae9c" />
-              <IsoText x={10.2} y={10.5} z={0.25} text="COMPUTE & DATA" size={13} color="#b9ae9c" />
+            <IsoScene unit={52} maxHeight={620} label="Reference architecture for a production AI agent">
+              {/* district tiles */}
+              <Tile c={C.user} r={MID} color={EDGE} />
+              <Tile c={C.gateway} r={MID} color={EDGE} />
+              <Tile c={C.gateway} r={BOT} color={COMPUTE} />
+              <Tile c={C.api} r={MID} color={CORE} />
+              <Tile c={C.api} r={TOP} color={DATA} />
+              <Tile c={C.api} r={BOT} color={DATA} />
+              <Tile c={C.queue} r={MID} w={2.3} d={1.0} color={CORE} />
+              <Tile c={C.workers} r={MID} color={COMPUTE} />
+              <Tile c={C.workers} r={TOP} color={COMPUTE} />
+              <Tile c={C.sandbox} r={TOP} color={COMPUTE} />
+              <Tile c={C.sandbox} r={MID} color={COMPUTE} />
+              <Tile c={C.workers} r={BOT} color={DATA} />
+              <Tile c={C.sandbox} r={BOT} color={DATA} />
 
-              {/* pipes */}
-              <Pipe ctx={ctx} a="user" b="gateway" from={[0.9, 4.5, 0.7]} to={[2.4, 4.5, 0.7]} color="orange" bidirectional />
-              <Pipe ctx={ctx} a="gateway" b="api" from={[3.4, 4.5, 0.7]} to={[5, 4.5, 0.7]} color="orange" bidirectional />
-              <Pipe ctx={ctx} a="api" b="redis" from={[5.5, 4, 0.6]} to={[5.5, 1.8, 0.6]} color="red" bidirectional />
-              <Pipe ctx={ctx} a="api" b="postgres" from={[5.5, 5, 0.6]} to={[5.5, 6.9, 0.6]} color="blue" />
-              <Pipe ctx={ctx} a="api" b="queue" from={[6, 4.5, 0.55]} to={[7.6, 4.5, 0.5]} color="yellow" />
-              <Pipe ctx={ctx} a="queue" b="workers" from={[9.6, 4.5, 0.5]} to={[10.8, 4.5, 0.6]} color="yellow" />
-              <Pipe ctx={ctx} a="workers" b="llmgw" from={[11.3, 4, 0.6]} to={[11.3, 1.8, 0.6]} color="violet" bidirectional />
-              <Pipe ctx={ctx} a="llmgw" b="llm" from={[11.8, 1.3, 0.6]} to={[13.4, 1.3, 0.9]} color="violet" bidirectional packets={2} />
-              <Pipe ctx={ctx} a="workers" b="sandbox" from={[11.8, 4.5, 0.6]} to={[13.8, 4.5, 0.6]} color="aqua" bidirectional />
-              <Pipe ctx={ctx} a="workers" b="vector" from={[11.3, 5, 0.6]} to={[11.3, 6.9, 0.6]} color="pink" bidirectional />
-              <Pipe ctx={ctx} a="workers" b="storage" from={[12.2, 5, 0.4]} to={[13.8, 7.5, 0.4]} route="elbow-y" color="slate" />
-              <Pipe ctx={ctx} a="workers" b="postgres" from={[10.8, 4.95, 0.35]} via={[[10, 4.95, 0.35], [10, 7.4, 0.35]]} to={[6, 7.4, 0.35]} color="blue" />
-              <Pipe ctx={ctx} a="workers" b="redis" from={[10.9, 4.05, 0.35]} via={[[10.2, 4.05, 0.35], [10.2, 1.3, 0.35]]} to={[6, 1.3, 0.35]} color="red" />
-              <Pipe ctx={ctx} a="api" b="obs" from={[5.1, 5, 0.3]} via={[[4.4, 5, 0.3], [4.4, 9.4, 0.3]]} to={[7.8, 9.4, 0.3]} color="green" />
+              {/* roads */}
+              <Pipe ctx={ctx} a="user" b="gateway" from={v(C.user + 0.6, MID)} to={v(C.gateway - 0.8, MID)} color="orange" bidirectional />
+              <Pipe ctx={ctx} a="gateway" b="api" from={v(C.gateway + 0.8, MID)} to={v(C.api - 0.8, MID)} color="orange" bidirectional />
+              <Pipe ctx={ctx} a="api" b="redis" from={v(C.api, MID - 0.9)} to={v(C.api, TOP + 0.9)} color="red" bidirectional />
+              <Pipe ctx={ctx} a="api" b="postgres" from={v(C.api, MID + 0.9)} to={v(C.api, BOT - 0.9)} color="blue" />
+              <Pipe ctx={ctx} a="api" b="queue" from={v(C.api + 0.8, MID)} to={v(C.queue - 1.1, MID, 0.5)} color="yellow" />
+              <Pipe ctx={ctx} a="queue" b="workers" from={v(C.queue + 1.1, MID, 0.5)} to={v(C.workers - 0.8, MID)} color="yellow" />
+              <Pipe ctx={ctx} a="workers" b="llmgw" from={v(C.workers, MID - 0.9)} to={v(C.workers, TOP + 0.9)} color="violet" bidirectional />
+              <Pipe ctx={ctx} a="llmgw" b="llm" from={v(C.workers + 0.8, TOP)} to={v(C.sandbox - 0.9, TOP, 1)} color="violet" bidirectional packets={2} />
+              <Pipe ctx={ctx} a="workers" b="sandbox" from={v(C.workers + 0.8, MID)} to={v(C.sandbox - 0.8, MID)} color="aqua" bidirectional />
+              <Pipe ctx={ctx} a="workers" b="vector" from={v(C.workers, MID + 0.9)} to={v(C.workers, BOT - 0.9)} color="pink" bidirectional />
+              <Pipe ctx={ctx} a="workers" b="storage" from={v(C.workers + 0.6, MID + 0.7, 0.4)} to={v(C.sandbox - 0.7, BOT - 0.6, 0.4)} color="slate" />
+              <Pipe ctx={ctx} a="workers" b="postgres" from={v(C.workers - 0.6, MID + 0.6, 0.4)} via={[v(C.workers - 1.2, LO, 0.4), v(C.api + 1.2, LO, 0.4)]} to={v(C.api + 1.2, BOT - 0.6, 0.4)} color="blue" />
+              <Pipe ctx={ctx} a="workers" b="redis" from={v(C.workers - 0.6, MID - 0.6, 0.4)} via={[v(C.workers - 1.2, HI, 0.4), v(C.api + 1.2, HI, 0.4)]} to={v(C.api + 1.2, TOP + 0.6, 0.4)} color="red" />
+              <Pipe ctx={ctx} a="api" b="obs" from={v(C.api - 0.5, MID + 0.7, 0.4)} to={v(C.gateway + 0.5, BOT - 0.7, 0.4)} color="green" />
 
               {/* buildings */}
-              <IsoPerson x={0.5} y={4.5} z={0.25} label="Web / mobile app" {...p('user')} />
-              <IsoBlock x={2.4} y={4} z={0.25} h={1.2} color="orange" icon="🛡️" label="API gateway" sublabel="auth · rate limits" {...p('gateway')} />
-              <IsoServer x={5} y={4} z={0.25} units={3} color="ink" label="Agent API" sublabel="FastAPI · stateless" {...p('api')} />
-              <IsoCylinder x={5.5} y={1.3} z={0.25} r={0.5} h={0.8} color="red" rings={2} icon="⚡" label="Redis" sublabel="sessions · pub/sub" {...p('redis')} />
-              <IsoDatabase x={5.5} y={7.4} z={0.25} color="blue" label="Postgres" sublabel="runs · state · checkpoints" {...p('postgres')} />
-              <IsoBlock x={7.6} y={4.1} z={0.25} w={2} d={0.8} h={0.5} color="yellow" topText="QUEUE" label="Job queue" sublabel="jobs wait here" {...p('queue')} />
-              <IsoAgent x={10.8} y={4} z={0.25} color="violet" label="Workers × N" sublabel="run the agent loop" {...p('workers')} />
-              <IsoBlock x={10.8} y={0.8} z={0.25} h={0.9} color="aqua" icon="🔀" label="LLM gateway" sublabel="fallbacks · budgets" {...p('llmgw')} />
-              <IsoOrb x={14} y={1.3} z={0.6} r={0.55} color="violet" icon="🧠" label="LLM providers" {...p('llm')} />
-              <IsoBlock x={13.8} y={4} z={0.25} h={1.1} glass color="blue" icon="📦" label="Tools & sandboxes" {...p('sandbox')} />
-              <IsoDatabase x={11.3} y={7.4} z={0.25} color="pink" label="Vector DB" sublabel="retrieval" {...p('vector')} />
-              <IsoBlock x={13.8} y={7} z={0.25} h={0.8} color="slate" icon="🪣" label="Object storage" sublabel="files · reports" {...p('storage')} />
-              <IsoBlock x={7.8} y={8.9} z={0.25} w={1.3} d={1} h={0.8} color="green" icon="📈" label="Observability" sublabel="traces · logs · metrics" {...p('obs')} />
+              <IsoPerson {...pt(C.user, MID)} z={0.25} label="Web / mobile app" {...p('user')} />
+              <IsoBlock {...box(C.gateway, MID)} z={0.25} h={1.2} color="orange" icon="🛡️" label="API gateway" sublabel="auth · rate limits" {...p('gateway')} />
+              <IsoServer {...box(C.api, MID)} z={0.25} units={3} color="ink" label="Agent API" sublabel="FastAPI · stateless" {...p('api')} />
+              <IsoCylinder {...pt(C.api, TOP)} z={0.25} r={0.5} h={0.8} color="red" rings={2} icon="⚡" label="Redis" sublabel="sessions · pub/sub" {...p('redis')} />
+              <IsoDatabase {...pt(C.api, BOT)} z={0.25} color="blue" label="Postgres" sublabel="runs · state · checkpoints" {...p('postgres')} />
+              <IsoBlock {...box(C.queue, MID, 2, 0.8)} z={0.25} w={2} d={0.8} h={0.5} color="yellow" topText="QUEUE" label="Job queue" sublabel="jobs wait their turn" {...p('queue')} />
+              <IsoAgent {...box(C.workers, MID)} z={0.25} color="violet" label="Workers × N" sublabel="run the agent loop" {...p('workers')} />
+              <IsoBlock {...box(C.workers, TOP)} z={0.25} h={0.9} color="aqua" icon="🔀" label="LLM gateway" sublabel="fallbacks · budgets" {...p('llmgw')} />
+              <IsoOrb {...pt(C.sandbox, TOP)} z={0.45} r={0.55} color="violet" icon="🧠" label="LLM providers" sublabel="several vendors" {...p('llm')} />
+              <IsoBlock {...box(C.sandbox, MID)} z={0.25} h={1.1} glass color="blue" icon="📦" label="Tools & sandboxes" sublabel="E2B · MCP · APIs" {...p('sandbox')} />
+              <IsoDatabase {...pt(C.workers, BOT)} z={0.25} color="pink" label="Vector DB" sublabel="retrieval & memory" {...p('vector')} />
+              <IsoBlock {...box(C.sandbox, BOT)} z={0.25} h={0.8} color="slate" icon="🪣" label="Object storage" sublabel="files · reports" {...p('storage')} />
+              <IsoBlock {...box(C.gateway, BOT, 1.1, 1.1)} z={0.25} w={1.1} d={1.1} h={0.8} color="green" icon="📈" label="Observability" sublabel="traces · logs · metrics" {...p('obs')} />
             </IsoScene>
           )
         }}
@@ -221,42 +259,47 @@ export function DurableFlow() {
         const states = durableStates[step]
         const p = (id: string) => ({ active: isActive(id), dim: isDim(id) })
         return (
-          <IsoScene unit={42} maxHeight={430} label="A durable workflow surviving a crash and pausing for approval">
-            <IsoPlatform x={-0.4} y={-1.8} w={13} d={7.4} />
+          <IsoScene unit={44} maxHeight={440} label="A durable workflow surviving a crash and pausing for approval">
+            {STEP_NAMES.map((_, i) => (
+              <Tile key={`t${i}`} c={(i - 2) * 3.3} r={0} w={1.5} d={1.5} color="#efe9df" />
+            ))}
+            <Tile c={0} r={6} w={1.6} d={1.6} color="#dcf1ea" />
+            <Tile c={-6.6} r={6} w={1.4} d={1.4} color="#efe9df" />
+            <Tile c={6.6} r={6} w={1.4} d={1.4} color="#efe9df" />
             {STEP_NAMES.map((_, i) => (
               <IsoConnector
                 key={`j${i}`}
-                from={[1.1 + i * 2.45, 1.6, 0.3]}
-                to={[6.2, 3.9, 0.45]}
+                from={v((i - 2) * 3.3, 0.8, 0.4)}
+                to={v(0, 5.2, 0.6)}
                 color="aqua"
-                dashed
                 arrow={false}
-                packets={1}
                 active={isActive(`s${i}`) && isActive('journal')}
                 dim={!(isActive(`s${i}`) && isActive('journal'))}
               />
             ))}
-            <IsoConnector from={[8.6, -0.8, 0.6]} to={[8.6, 0.6, 0.6]} color="orange" active={isActive('human')} dim={isDim('human')} />
+            <IsoConnector from={v(3.3, -4.3, 0.7)} to={v(3.3, -0.9, 1.0)} color="orange" active={isActive('human')} dim={isDim('human')} />
             {STEP_NAMES.map((name, i) => {
               const st = STATE_STYLE[states[i]]
+              const q = pt((i - 2) * 3.3, 0)
               return (
                 <IsoBlock
                   key={name}
-                  x={0.6 + i * 2.45}
-                  y={0.6}
+                  x={q.x - 0.5}
+                  y={q.y - 0.5}
                   z={0.25}
                   h={0.8}
                   color={st.color}
                   icon={st.icon}
                   label={name}
+                  labelPos={i % 2 === 1 ? 'top' : 'bottom'}
                   {...p(`s${i}`)}
                 />
               )
             })}
-            <IsoDatabase x={6.2} y={4.4} z={0.25} color="aqua" label="Event history (journal)" sublabel="append-only" {...p('journal')} />
-            <IsoServer x={1.2} y={3.8} z={0.25} s={0.8} units={2} label={step >= 2 ? 'Worker A 💀' : 'Worker A'} {...p('workerA')} />
-            <IsoServer x={10.4} y={3.8} z={0.25} s={0.8} units={2} label="Worker B" {...p('workerB')} />
-            <IsoPerson x={8.6} y={-1.2} z={0.25} label="Manager" {...p('human')} />
+            <IsoDatabase {...pt(0, 6)} z={0.25} color="aqua" label="Event history (journal)" sublabel="append-only" {...p('journal')} />
+            <IsoServer {...(() => { const q = pt(-6.6, 6); return { x: q.x - 0.4, y: q.y - 0.4 } })()} z={0.25} s={0.8} units={2} label={step >= 2 ? 'Worker A 💀' : 'Worker A'} {...p('workerA')} />
+            <IsoServer {...(() => { const q = pt(6.6, 6); return { x: q.x - 0.4, y: q.y - 0.4 } })()} z={0.25} s={0.8} units={2} label="Worker B" {...p('workerB')} />
+            <IsoPerson {...pt(3.3, -5)} z={0} label="Manager ✍️" labelPos="top" {...p('human')} />
           </IsoScene>
         )
       }}
@@ -269,21 +312,31 @@ export function DurableFlow() {
 /* -------------------------------------------------------------------------- */
 
 export function StreamScene() {
+  const lane = (r: number, title: string, sub: string, color: IsoColor, both: boolean, browserSub: string) => {
+    const b = pt(-3.8, r)
+    const sv = pt(3.8, r)
+    return [
+      <Tile key={`tb${r}`} c={-3.8} r={r} color="#f4efe6" />,
+      <Tile key={`ts${r}`} c={3.8} r={r} color="#f4efe6" />,
+      <IsoConnector
+        key={`c${r}`}
+        from={v(3.0, r, 0.7)}
+        to={v(-3.0, r, 0.7)}
+        color={color}
+        bidirectional={both}
+        packets={both ? 2 : 3}
+        duration={both ? 1.9 : 1.5}
+        label={both ? 'messages both ways ⇄' : 'tokens & events → browser'}
+      />,
+      <IsoBlock key={`b${r}`} x={b.x - 0.5} y={b.y - 0.5} z={0.25} icon="🖥️" color="white" label="Browser" sublabel={browserSub} />,
+      <IsoServer key={`s${r}`} x={sv.x - 0.45} y={sv.y - 0.45} z={0.25} s={0.9} label="Your server" />,
+      <IsoLabel key={`l${r}`} {...pt(0, r)} z={1.85} text={title} sub={sub} variant="dark" />,
+    ]
+  }
   return (
-    <IsoScene unit={42} maxHeight={360} label="SSE is a one-way stream, WebSockets are a two-way channel">
-      <IsoPlatform x={0} y={0} w={6} d={2.4} color="#f4efe6" />
-      <IsoPlatform x={0} y={4} w={6} d={2.4} color="#eef3fb" />
-      <IsoText x={0.2} y={2.25} z={0.25} text="SSE — plain HTTP" size={13} color="#9b8f7b" />
-      <IsoText x={0.2} y={6.25} z={0.25} text="WEBSOCKET — own protocol" size={13} color="#7c8aa3" />
-
-      <IsoConnector from={[4.3, 1.2, 0.7]} to={[1.6, 1.2, 0.7]} color="orange" packets={3} duration={1.6} label="tokens ↓ (one way)" />
-      <IsoConnector from={[4.3, 5.2, 0.7]} to={[1.6, 5.2, 0.7]} color="blue" bidirectional packets={2} duration={1.8} label="both ways ⇅" />
-
-      <IsoBlock x={0.6} y={0.7} z={0.25} icon="🖥️" color="white" label="Browser" sublabel="EventSource / fetch" />
-      <IsoServer x={4.4} y={0.7} z={0.25} s={0.9} label="Server" />
-      <IsoBlock x={0.6} y={4.7} z={0.25} icon="🖥️" color="white" label="Browser" sublabel="new WebSocket()" />
-      <IsoServer x={4.4} y={4.7} z={0.25} s={0.9} label="Server" />
-      <IsoLabel x={3} y={-0.6} z={1.6} text="Most agent UIs only need this one ↓" variant="dark" />
+    <IsoScene unit={46} maxHeight={420} label="SSE is a one-way stream, WebSockets are a two-way channel">
+      {lane(0, 'SSE', 'plain HTTP · one way · auto-reconnect', 'orange', false, 'EventSource / fetch')}
+      {lane(7, 'WebSocket', 'own protocol · two way', 'blue', true, 'new WebSocket()')}
     </IsoScene>
   )
 }

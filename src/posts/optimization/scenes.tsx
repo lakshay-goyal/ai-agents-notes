@@ -79,23 +79,23 @@ export function CachingFlow() {
   return (
     <FlowPlayer title="How prompt caching works" steps={cacheSteps}>
       {({ isActive, isDim }) => (
-        <IsoScene unit={42} maxHeight={380} label="A prompt stack, a cache store and the model">
-          <IsoPlatform x={0} y={0} w={10.5} d={4} />
+        <IsoScene unit={42} maxHeight={400} label="A prompt stack, a cache store and the model">
+          <IsoPlatform x={-2} y={-2.8} w={13.4} d={7.4} />
           {/* the prompt stack */}
-          <IsoBlock x={1} y={1.5} z={0.25} w={1.4} d={1.4} h={0.45} color="yellow" topText="" label="Prompt" sublabel="tools · system · history · msg" active={isActive('tools')} dim={isDim('tools')} />
-          <IsoBlock x={1} y={1.5} z={0.7} w={1.4} d={1.4} h={0.45} color="violet" labelPos="none" active={isActive('sys')} dim={isDim('sys')} />
-          <IsoBlock x={1} y={1.5} z={1.15} w={1.4} d={1.4} h={0.7} color="blue" labelPos="none" active={isActive('hist')} dim={isDim('hist')} />
-          <IsoBlock x={1} y={1.5} z={1.85} w={1.4} d={1.4} h={0.35} color="orange" labelPos="none" icon="💬" active={isActive('msg')} dim={isDim('msg')} />
-          {/* the oops block */}
-          <IsoBlock x={-0.6} y={0.2} z={0.25} w={0.8} d={0.8} h={0.5} color="red" icon="⏰" label="now()" active={isActive('oops')} dim={isDim('oops')} />
-          {/* cache */}
-          <IsoCylinder x={5.4} y={0.9} z={0.25} r={0.7} h={1.1} rings={2} color="aqua" icon="🗂️" label="KV cache" sublabel="prefix → saved state" active={isActive('cache')} dim={isDim('cache')} />
-          <IsoBlock x={6.6} y={-0.2} z={0.25} w={0.7} d={0.7} h={0.5} color="white" icon="⏳" label="TTL" labelPos="top" active={isActive('clock')} dim={isDim('clock')} />
+          <IsoBlock x={0.6} y={0.8} z={0.25} w={1.4} d={1.4} h={0.45} color="yellow" label="Prompt" sublabel="tools · system · history · msg" active={isActive('tools')} dim={isDim('tools')} />
+          <IsoBlock x={0.6} y={0.8} z={0.7} w={1.4} d={1.4} h={0.45} color="violet" labelPos="none" active={isActive('sys')} dim={isDim('sys')} />
+          <IsoBlock x={0.6} y={0.8} z={1.15} w={1.4} d={1.4} h={0.7} color="blue" labelPos="none" active={isActive('hist')} dim={isDim('hist')} />
+          <IsoBlock x={0.6} y={0.8} z={1.85} w={1.4} d={1.4} h={0.35} color="orange" labelPos="none" icon="💬" active={isActive('msg')} dim={isDim('msg')} />
+          {/* the oops block, in front of the stack */}
+          <IsoBlock x={-1.5} y={3.4} z={0.25} w={0.8} d={0.8} h={0.5} color="red" icon="⏰" label="now()" sublabel="in system prompt" active={isActive('oops')} dim={isDim('oops')} />
+          {/* cache, behind the main path */}
+          <IsoCylinder x={5.6} y={-1.5} z={0.25} r={0.7} h={1.1} rings={2} color="aqua" icon="🗂️" label="KV cache" sublabel="prefix → saved state" labelPos="top" active={isActive('cache')} dim={isDim('cache')} />
+          <IsoBlock x={7.8} y={-2.5} z={0.25} w={0.7} d={0.7} h={0.5} color="white" icon="⏳" label="TTL" labelPos="top" active={isActive('clock')} dim={isDim('clock')} />
           {/* model */}
-          <IsoOrb x={8.6} y={2.4} z={0.8} r={0.75} icon="🧠" label="LLM" active={isActive('llm')} dim={isDim('llm')} />
-          <IsoConnector from={[2.6, 2.6, 1]} to={[8, 2.6, 1]} color="orange" active={isActive('p1')} dim={isDim('p1')} />
-          <IsoConnector from={[2.6, 1.8, 1]} to={[4.7, 1.1, 0.9]} color="aqua" active={isActive('p2')} dim={isDim('p2')} />
-          <IsoConnector from={[6.1, 1.1, 0.9]} to={[8.1, 2.1, 1.2]} color="green" active={isActive('p3')} dim={isDim('p3')} />
+          <IsoOrb x={10} y={1.5} z={0.8} r={0.75} icon="🧠" label="LLM" active={isActive('llm')} dim={isDim('llm')} />
+          <IsoConnector from={[2.1, 1.5, 0.9]} to={[9.2, 1.5, 1.2]} color="orange" label="full prompt" active={isActive('p1')} dim={isDim('p1')} />
+          <IsoConnector from={[2.1, 1.0, 1.0]} to={[4.9, -1.5, 0.8]} color="aqua" label="write" active={isActive('p2')} dim={isDim('p2')} />
+          <IsoConnector from={[6.3, -1.5, 0.8]} to={[9.6, 0.9, 1.3]} color="green" label="read" active={isActive('p3')} dim={isDim('p3')} />
         </IsoScene>
       )}
     </FlowPlayer>
@@ -127,17 +127,17 @@ export function CascadeFlow() {
     <FlowPlayer title="A model cascade: small first, escalate on doubt" steps={cascadeSteps}>
       {({ isActive, isDim }) => (
         <IsoScene unit={42} maxHeight={400} label="A router sends requests to a small model with a checker, escalating to a big model">
-          <IsoPlatform x={0} y={0} w={11} d={5.5} />
-          <IsoPerson x={1} y={2.8} z={0.25} label="Request" active={isActive('user')} dim={isDim('user')} />
-          <IsoBlock x={3} y={2.3} z={0.25} w={1.1} d={1.1} h={0.8} color="yellow" icon="🔀" label="Router" active={isActive('router')} dim={isDim('router')} />
-          <IsoOrb x={6.4} y={0.9} z={0.5} r={0.45} color="green" icon="🐇" label="Small model" sublabel="Haiku-class" active={isActive('small')} dim={isDim('small')} />
-          <IsoBlock x={8.8} y={0.4} z={0.25} w={0.9} d={0.9} h={0.7} color="aqua" icon="✅" label="Check" active={isActive('check')} dim={isDim('check')} />
-          <IsoOrb x={7.3} y={4.4} z={0.5} r={0.7} color="violet" icon="🧠" label="Big model" sublabel="Opus-class" active={isActive('big')} dim={isDim('big')} />
-          <IsoConnector from={[1.4, 2.85, 0.7]} to={[3, 2.85, 0.7]} color="orange" active={isActive('c0')} dim={isDim('c0')} />
-          <IsoConnector from={[4.1, 2.6, 0.7]} to={[6.1, 1.1, 0.8]} color="green" label="easy" active={isActive('c1')} dim={isDim('c1')} />
-          <IsoConnector from={[6.9, 0.9, 0.8]} to={[8.8, 0.85, 0.6]} color="aqua" active={isActive('c2')} dim={isDim('c2')} />
-          <IsoConnector from={[4.1, 3.2, 0.7]} to={[6.8, 4.3, 0.9]} color="violet" label="hard" active={isActive('c3')} dim={isDim('c3')} />
-          <IsoConnector from={[9.25, 1.3, 0.6]} to={[7.6, 4.0, 0.9]} color="red" dashed label="fail → escalate" active={isActive('c4')} dim={isDim('c4')} />
+          <IsoPlatform x={-1.2} y={-3.6} w={8.8} d={9} />
+          <IsoPerson x={-0.3} y={4.3} z={0.25} label="Request" active={isActive('user')} dim={isDim('user')} />
+          <IsoBlock x={1.13} y={2.87} z={0.25} w={1.1} d={1.1} h={0.8} color="yellow" icon="🔀" label="Router" active={isActive('router')} dim={isDim('router')} />
+          <IsoOrb x={1.42} y={-1.82} z={0.5} r={0.45} color="green" icon="🐇" label="Small model" sublabel="Haiku-class" active={isActive('small')} dim={isDim('small')} />
+          <IsoBlock x={4.06} y={-2.86} z={0.25} w={0.9} d={0.9} h={0.7} color="aqua" icon="✅" label="Check" labelPos="top" active={isActive('check')} dim={isDim('check')} />
+          <IsoOrb x={6.52} y={2.48} z={0.5} r={0.7} color="violet" icon="🧠" label="Big model" sublabel="Opus-class" active={isActive('big')} dim={isDim('big')} />
+          <IsoConnector from={[0.1, 4.2, 0.7]} to={[1.13, 3.5, 0.7]} color="orange" active={isActive('c0')} dim={isDim('c0')} />
+          <IsoConnector from={[1.7, 2.87, 0.8]} to={[1.42, -1.3, 0.9]} color="green" label="easy" active={isActive('c1')} dim={isDim('c1')} />
+          <IsoConnector from={[1.9, -1.82, 0.9]} to={[4.06, -2.4, 0.6]} color="aqua" active={isActive('c2')} dim={isDim('c2')} />
+          <IsoConnector from={[2.23, 3.4, 0.7]} to={[5.8, 2.6, 1.0]} color="violet" label="hard" active={isActive('c3')} dim={isDim('c3')} />
+          <IsoConnector from={[4.5, -1.96, 0.6]} to={[6.4, 1.8, 1.0]} color="red" label="fail → escalate" active={isActive('c4')} dim={isDim('c4')} />
         </IsoScene>
       )}
     </FlowPlayer>
@@ -150,16 +150,16 @@ export function CascadeFlow() {
 
 export function BatchScene() {
   return (
-    <IsoScene unit={40} maxHeight={330} label="Thousands of requests uploaded as one batch, processed within 24 hours at half price">
-      <IsoPlatform x={0} y={0} w={11} d={3.2} />
-      <IsoDocs x={0.8} y={1} z={0.25} count={5} label="10,000 requests" sublabel="one .jsonl / API call" />
-      <IsoBlock x={3.6} y={0.9} z={0.25} w={2.4} d={1.2} h={0.35} color="slate" topText="QUEUE" label="Batch job" sublabel="up to 24h, usually much faster" />
-      <IsoServer x={7.1} y={1} z={0.25} s={1} units={3} label="Spare capacity" />
-      <IsoDocs x={9.4} y={1} z={0.25} count={5} color="green" label="Results" sublabel="keyed by custom_id" />
-      <IsoConnector from={[1.8, 1.5, 0.5]} to={[3.6, 1.5, 0.5]} color="blue" packets={3} duration={1.6} />
-      <IsoConnector from={[6, 1.5, 0.5]} to={[7.1, 1.5, 0.6]} color="blue" packets={2} duration={1.6} />
-      <IsoConnector from={[8.1, 1.5, 0.6]} to={[9.4, 1.5, 0.5]} color="green" packets={2} duration={1.6} />
-      <IsoLabel x={6} y={1.5} z={2.7} text="−50% on every token" variant="dark" />
+    <IsoScene unit={40} maxHeight={340} label="Thousands of requests uploaded as one batch, processed within 24 hours at half price">
+      <IsoPlatform x={-0.6} y={0} w={12.4} d={3} />
+      <IsoDocs x={0} y={1} z={0.25} count={5} label="10,000 requests" sublabel="one API call" />
+      <IsoBlock x={3.3} y={0.9} z={0.25} w={2.2} d={1.2} h={0.35} color="slate" topText="QUEUE" label="Batch job" sublabel="≤ 24h, usually faster" />
+      <IsoServer x={7.3} y={1} z={0.25} s={1} units={3} label="Spare capacity" />
+      <IsoDocs x={10.4} y={1} z={0.25} count={5} color="green" label="Results" sublabel="keyed by custom_id" />
+      <IsoConnector from={[1, 1.5, 0.5]} to={[3.3, 1.5, 0.5]} color="blue" packets={3} duration={1.6} />
+      <IsoConnector from={[5.5, 1.5, 0.5]} to={[7.3, 1.5, 0.6]} color="blue" packets={2} duration={1.6} />
+      <IsoConnector from={[8.3, 1.5, 0.6]} to={[10.4, 1.5, 0.5]} color="green" packets={2} duration={1.6} />
+      <IsoLabel x={6.4} y={1.5} z={3.2} text="−50% on every token" variant="dark" />
     </IsoScene>
   )
 }
