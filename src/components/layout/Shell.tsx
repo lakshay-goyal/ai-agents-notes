@@ -14,8 +14,13 @@ export function Shell({ children }: { children: ReactNode }) {
   const [scrolled, setScrolled] = useState(false)
 
   useEffect(() => {
+    const target = (loc.state as { scrollTo?: string } | null)?.scrollTo
+    if (target) {
+      const t = window.setTimeout(() => document.getElementById(target)?.scrollIntoView({ behavior: 'smooth' }), 80)
+      return () => window.clearTimeout(t)
+    }
     window.scrollTo(0, 0)
-  }, [loc.pathname])
+  }, [loc.pathname, loc.state])
 
   useEffect(() => {
     const on = () => setScrolled(window.scrollY > 8)
@@ -40,7 +45,7 @@ export function Shell({ children }: { children: ReactNode }) {
             <Link to="/" className="hidden rounded-lg px-3 py-2 font-medium text-ink-soft hover:bg-line/50 hover:text-ink sm:block">
               Home
             </Link>
-            <Link to="/" className="flex items-center gap-1.5 rounded-lg px-3 py-2 font-medium text-ink-soft hover:bg-line/50 hover:text-ink" onClick={() => setTimeout(() => document.getElementById('chapters')?.scrollIntoView({ behavior: 'smooth' }), 50)}>
+            <Link to="/" state={{ scrollTo: 'chapters', at: Date.now() }} className="flex items-center gap-1.5 rounded-lg px-3 py-2 font-medium text-ink-soft hover:bg-line/50 hover:text-ink">
               <BookOpen size={16} /> Chapters
             </Link>
             <div className="ml-2 hidden items-center gap-2 rounded-full border border-line bg-card px-3 py-1.5 sm:flex" title="Chapters you've marked as read">

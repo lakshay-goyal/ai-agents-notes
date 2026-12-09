@@ -1,9 +1,26 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useEffect, useState, type ComponentType, type LazyExoticComponent } from 'react'
 import { Link, useParams } from 'react-router'
 import { motion } from 'motion/react'
 import { ArrowLeft, ArrowRight, Check, Clock } from 'lucide-react'
-import { PARTS, POSTS, partOf, postBySlug } from '@/content/posts'
+import { PARTS, POSTS, partOf, postBySlug, type PostMeta } from '@/content/posts'
 import { toggleRead, useReadPosts } from '@/lib/progress'
+
+/**
+ * Chapter components are lazy-loaded. Create each `lazy()` ONCE and cache it:
+ * recreating it during render makes React's Suspense/transition retry with a
+ * brand-new (still unresolved) component, which shows the old chapter forever
+ * until a manual refresh.
+ */
+const chapterCache = new Map<string, LazyExoticComponent<ComponentType>>()
+
+function chapterFor(post: PostMeta): LazyExoticComponent<ComponentType> {
+  let Content = chapterCache.get(post.slug)
+  if (!Content) {
+    Content = lazy(post.load)
+    chapterCache.set(post.slug, Content)
+  }
+  return Content
+}
 
 const LEVEL_CLS = {
   Beginner: 'bg-aqua-soft text-aqua-ink',
@@ -94,7 +111,7 @@ export default function PostPage() {
   const { slug = '' } = useParams()
   const post = postBySlug(slug)
   const read = useReadPosts()
-  const Content = useMemo(() => (post ? lazy(post.load) : null), [post])
+  const Content = post ? chapterFor(post) : null
 
   if (!post || !Content) {
     return (
