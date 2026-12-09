@@ -1,9 +1,13 @@
 @import 'tailwindcss';
 
+/* Dark mode is driven by a `.dark` class on <html> (see src/lib/theme.tsx). */
+@custom-variant dark (&:where(.dark, .dark *));
+
 /* ------------------------------------------------------------------
    Design tokens — a warm "paper notebook" blog look.
    Use these via Tailwind classes, e.g. bg-paper, text-ink, text-muted,
    border-line, text-accent, bg-accent-soft, font-display, font-mono.
+   Dark-mode values are overridden on `.dark` below.
 ------------------------------------------------------------------- */
 @theme {
   --font-sans: 'Inter Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
@@ -35,22 +39,131 @@
   --color-red: #ec4647;
   --color-red-soft: #fde9e9;
 
+  /* readable "ink" shades for the pastel backgrounds above */
+  --color-aqua-ink: #00866b;
+  --color-yellow-ink: #9a6a00;
+  --color-pink-ink: #c2457a;
+  --color-green-ink: #008a17;
+
+  /* text colour for solid accent/status chips (flips in dark mode) */
+  --color-on-solid: #ffffff;
+
   --shadow-soft: 0 1px 2px rgb(29 27 38 / 0.04), 0 8px 24px -12px rgb(29 27 38 / 0.12);
   --shadow-lift: 0 2px 4px rgb(29 27 38 / 0.05), 0 18px 40px -18px rgb(29 27 38 / 0.25);
+}
+
+/* Chart palette — CSS variables so SVGs / Recharts follow the theme automatically. */
+:root {
+  --chart-series-1: #257de0;
+  --chart-series-2: #f47230;
+  --chart-series-3: #00b894;
+  --chart-series-4: #f2a600;
+  --chart-series-5: #ee7fac;
+  --chart-series-6: #008a17;
+  --chart-series-7: #6a4ce2;
+  --chart-series-8: #ec4647;
+
+  --chart-seq-1: #cce3fd;
+  --chart-seq-2: #9dc8f7;
+  --chart-seq-3: #6aabf1;
+  --chart-seq-4: #338ced;
+  --chart-seq-5: #2370cd;
+  --chart-seq-6: #1757ac;
+  --chart-seq-7: #0e3d7e;
+
+  --chart-status-good: #0aac23;
+  --chart-status-warning: #fbb315;
+  --chart-status-serious: #f18a59;
+  --chart-status-critical: #dc3c3d;
+
+  --chart-ink: #191919;
+  --chart-ink-secondary: #666666;
+  --chart-grid: #e7e7e7;
+  --chart-axis: #c2c2c2;
+  --chart-cursor-fill: rgb(29 27 38 / 0.04);
+}
+
+.dark {
+  --color-paper: #141219;
+  --color-card: #1d1a25;
+  --color-ink: #f3eff8;
+  --color-ink-soft: #d4cde0;
+  --color-muted: #a49bb5;
+  --color-line: #2c2736;
+  --color-line-strong: #423b52;
+
+  --color-accent: #a78bfa;
+  --color-accent-soft: #2b2444;
+  --color-blue: #63a7f2;
+  --color-blue-soft: #17293f;
+  --color-orange: #f79159;
+  --color-orange-soft: #3a2417;
+  --color-aqua: #2fd4b2;
+  --color-aqua-soft: #103830;
+  --color-yellow: #f7c34a;
+  --color-yellow-soft: #3a2f14;
+  --color-pink: #f394c1;
+  --color-pink-soft: #3a2030;
+  --color-green: #4ecb70;
+  --color-green-soft: #16331f;
+  --color-red: #f77777;
+  --color-red-soft: #3b1d20;
+
+  --color-aqua-ink: #6fe6c8;
+  --color-yellow-ink: #f7c34a;
+  --color-pink-ink: #f394c1;
+  --color-green-ink: #6fdc8c;
+  --color-on-solid: #16131c;
+
+  --shadow-soft: 0 1px 2px rgb(0 0 0 / 0.35), 0 8px 24px -12px rgb(0 0 0 / 0.55);
+  --shadow-lift: 0 2px 4px rgb(0 0 0 / 0.4), 0 18px 40px -18px rgb(0 0 0 / 0.75);
+
+  --chart-series-1: #5aa2f2;
+  --chart-series-2: #ff9257;
+  --chart-series-3: #2fd4b2;
+  --chart-series-4: #f7c34a;
+  --chart-series-5: #f394c1;
+  --chart-series-6: #4ecb70;
+  --chart-series-7: #a78bfa;
+  --chart-series-8: #f77777;
+
+  --chart-seq-1: #1b2b3f;
+  --chart-seq-2: #24425f;
+  --chart-seq-3: #2e5a80;
+  --chart-seq-4: #3a74a3;
+  --chart-seq-5: #4f92c4;
+  --chart-seq-6: #74b3dd;
+  --chart-seq-7: #a5d2f0;
+
+  --chart-status-good: #34d058;
+  --chart-status-warning: #f7c34a;
+  --chart-status-serious: #f49a6b;
+  --chart-status-critical: #f36b6b;
+
+  --chart-ink: #f3eff8;
+  --chart-ink-secondary: #a49bb5;
+  --chart-grid: #2c2736;
+  --chart-axis: #423b52;
+  --chart-cursor-fill: rgb(243 239 248 / 0.06);
 }
 
 html {
   scroll-behavior: smooth;
   scroll-padding-top: 88px;
+  background-color: var(--color-paper);
 }
 
 body {
   @apply bg-paper text-ink font-sans antialiased;
   font-feature-settings: 'cv11', 'ss01';
+  transition: background-color 250ms ease, color 250ms ease;
 }
 
 ::selection {
   background: #d9d0fb;
+}
+.dark ::selection {
+  background: #4c3f7d;
 }
 
 /* Subtle dotted paper texture used on the page background */
@@ -58,6 +171,10 @@ body {
   background-image: radial-gradient(rgb(29 27 38 / 0.07) 1px, transparent 1px);
   background-size: 22px 22px;
 }
+.dark .paper-dots {
+  background-image: radial-gradient(rgb(243 239 248 / 0.07) 1px, transparent 1px);
+}
+
 
 /* ------------------------------------------------------------------
    Blog prose — applied to the <article> body of every post.
@@ -163,4 +280,72 @@ body {
 
 .no-scrollbar::-webkit-scrollbar {
   display: none;
+}
+
+/* ------------------------------------------------------------------
+   Chart / SVG dark-mode touch-ups.
+   Most charts use the shared palette variables above. These rules catch
+   the few hand-written labels, grid lines and reference lines.
+------------------------------------------------------------------- */
+.dark .recharts-surface [fill='#666'],
+.dark .recharts-surface [fill='#666666'] {
+  fill: var(--color-muted);
+}
+.dark .recharts-surface [stroke='#666'],
+.dark .recharts-surface [stroke='#666666'] {
+  stroke: var(--color-muted);
+}
+.dark .recharts-surface [stroke='#c2c2c2'],
+.dark .recharts-surface [stroke='#e7e7e7'],
+.dark .recharts-surface [stroke='#e2dccf'],
+.dark .recharts-surface [stroke='#d9d1c3'],
+.dark .recharts-surface [stroke='#c9c0ae'],
+.dark .recharts-surface [stroke='#c9c1b3'],
+.dark .recharts-surface [stroke='#8a8174'] {
+  stroke: var(--color-line-strong);
+}
+.dark .recharts-surface [fill='#c2c2c2'],
+.dark .recharts-surface [fill='#d9d1c3'],
+.dark .recharts-surface [fill='#e2dccf'] {
+  fill: var(--color-line-strong);
+}
+.dark .recharts-surface [fill='#8a8174'] {
+  fill: var(--color-muted);
+}
+.dark .recharts-surface [fill='#3d3a4b'] {
+  fill: var(--color-ink-soft);
+}
+.dark .recharts-surface [fill='#008a17'],
+.dark .recharts-surface [stroke='#008a17'] {
+  fill: var(--color-green);
+  stroke: var(--color-green);
+}
+.dark .recharts-surface [fill='#ec4647'],
+.dark .recharts-surface [stroke='#ec4647'] {
+  fill: var(--color-red);
+  stroke: var(--color-red);
+}
+
+/* Tooltip fallbacks for charts that don't pass the shared tooltip props. */
+.dark .recharts-default-tooltip {
+  background-color: var(--color-card) !important;
+  border-color: var(--color-line) !important;
+  color: var(--color-ink) !important;
+}
+.dark .recharts-tooltip-label {
+  color: var(--color-ink) !important;
+}
+
+/* Custom scrollbars in dark mode */
+.dark ::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+}
+.dark ::-webkit-scrollbar-track {
+  background: var(--color-paper);
+}
+.dark ::-webkit-scrollbar-thumb {
+  background: var(--color-line-strong);
+  border: 3px solid var(--color-paper);
+  border-radius: 9999px;
 }

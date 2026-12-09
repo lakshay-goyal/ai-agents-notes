@@ -25,7 +25,7 @@ function Chip({ active, onClick, children }: { active?: boolean; onClick: () => 
       type="button"
       onClick={onClick}
       className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
-        active ? 'border-accent bg-accent text-white' : 'border-line bg-paper text-ink-soft hover:border-accent hover:text-accent'
+        active ? 'border-accent bg-accent text-on-solid' : 'border-line bg-paper text-ink-soft hover:border-accent hover:text-accent'
       }`}
     >
       {children}
@@ -107,8 +107,15 @@ function fakeId(tok: string) {
   return Math.abs(h) % 200000
 }
 
-const TOKEN_BG = ['#efebfd', '#e6f0fc', '#fdeee6', '#e0f6f0', '#fdf4dd', '#fdeef4']
-const TOKEN_BORDER = ['#c9bdf6', '#b5d3f6', '#f8c6ab', '#9fe3d2', '#f3d48a', '#f5bfd5']
+const TOKEN_BG = ['var(--color-accent-soft)', 'var(--color-blue-soft)', 'var(--color-orange-soft)', 'var(--color-aqua-soft)', 'var(--color-yellow-soft)', 'var(--color-pink-soft)']
+const TOKEN_BORDER = [
+  'color-mix(in oklab, var(--color-accent) 45%, transparent)',
+  'color-mix(in oklab, var(--color-blue) 45%, transparent)',
+  'color-mix(in oklab, var(--color-orange) 45%, transparent)',
+  'color-mix(in oklab, var(--color-aqua) 45%, transparent)',
+  'color-mix(in oklab, var(--color-yellow) 45%, transparent)',
+  'color-mix(in oklab, var(--color-pink) 45%, transparent)',
+]
 
 const PRESETS: { label: string; text: string }[] = [
   { label: '🇬🇧 English', text: 'Tokenization is surprisingly important for understanding how language models think.' },
@@ -296,7 +303,7 @@ export function TemperatureToy() {
         </ResponsiveContainer>
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-3">
-        <button type="button" onClick={sample} className="rounded-full bg-ink px-4 py-2 text-sm font-semibold text-white hover:bg-accent">
+        <button type="button" onClick={sample} className="rounded-full bg-ink px-4 py-2 text-sm font-semibold text-paper hover:bg-accent">
           Sample 12 times 🎰
         </button>
         <div className="flex flex-wrap gap-1.5">

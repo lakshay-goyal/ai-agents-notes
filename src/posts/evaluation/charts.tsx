@@ -228,7 +228,7 @@ export function ParetoChart() {
               const p = payload?.[0]?.payload as (typeof pareto)[number] | undefined
               if (!p) return null
               return (
-                <div style={{ ...tooltipProps.contentStyle, background: '#fff', padding: '8px 12px' }}>
+                <div style={{ ...tooltipProps.contentStyle, padding: '8px 12px' }}>
                   <b>{p.cfg}</b>
                   <div>
                     {p.score}% · {p.cost}¢ / task

@@ -14,7 +14,7 @@ export type TraceMsg = {
 }
 
 const ROLE_STYLE: Record<TraceRole, { label: string; icon: string; cls: string; mono?: boolean }> = {
-  system: { label: 'System prompt', icon: '⚙️', cls: 'bg-[#f3f1ec] border-line-strong' },
+  system: { label: 'System prompt', icon: '⚙️', cls: 'bg-paper border-line-strong' },
   user: { label: 'User', icon: '🙋', cls: 'bg-orange-soft border-orange/30' },
   assistant: { label: 'Agent', icon: '🤖', cls: 'bg-accent-soft border-accent/30' },
   thought: { label: 'Thinking', icon: '💭', cls: 'bg-card border-dashed border-line-strong italic' },
@@ -65,7 +65,7 @@ export function ChatTrace({ messages, title, autoPlay = false, speed = 1400 }: {
                 setPlaying(true)
               } else setPlaying(!playing)
             }}
-            className="flex items-center gap-1.5 rounded-full bg-ink px-3 py-1.5 text-xs font-medium text-white hover:bg-accent"
+            className="flex items-center gap-1.5 rounded-full bg-ink px-3 py-1.5 text-xs font-medium text-paper hover:bg-accent"
           >
             {done ? <RotateCcw size={12} /> : <Play size={12} />} {done ? 'Replay' : playing ? 'Pause' : 'Play all'}
           </button>
@@ -90,7 +90,7 @@ export function ChatTrace({ messages, title, autoPlay = false, speed = 1400 }: {
                 <div className="mb-1 flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-muted">
                   <span className="text-sm not-italic">{st.icon}</span>
                   {st.label}
-                  {m.name && <span className="rounded-md bg-white/70 px-1.5 py-0.5 font-mono normal-case tracking-normal text-ink">{m.name}</span>}
+                  {m.name && <span className="rounded-md bg-card/80 px-1.5 py-0.5 font-mono normal-case tracking-normal text-ink">{m.name}</span>}
                   {m.meta && <span className="ml-auto font-normal normal-case tracking-normal">{m.meta}</span>}
                 </div>
                 <div className={`whitespace-pre-wrap text-[15px] leading-relaxed text-ink ${st.mono ? 'font-mono text-[13px]' : ''}`}>{m.content}</div>

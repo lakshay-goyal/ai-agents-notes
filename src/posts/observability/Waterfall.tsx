@@ -14,11 +14,11 @@ export type WSpan = {
 }
 
 const KIND: Record<WSpan['kind'], { bar: string; soft: string; icon: string; label: string }> = {
-  agent: { bar: '#6a4ce2', soft: '#efebfd', icon: '🤖', label: 'agent' },
-  llm: { bar: '#257de0', soft: '#e6f0fc', icon: '🧠', label: 'llm' },
-  tool: { bar: '#00a888', soft: '#e0f6f0', icon: '🛠️', label: 'tool' },
-  retrieval: { bar: '#d28e05', soft: '#fdf4dd', icon: '📚', label: 'retrieval' },
-  guardrail: { bar: '#e24d8b', soft: '#fdeef4', icon: '🛡️', label: 'guard' },
+  agent: { bar: 'var(--color-accent)', soft: 'var(--color-accent-soft)', icon: '🤖', label: 'agent' },
+  llm: { bar: 'var(--color-blue)', soft: 'var(--color-blue-soft)', icon: '🧠', label: 'llm' },
+  tool: { bar: 'var(--color-aqua)', soft: 'var(--color-aqua-soft)', icon: '🛠️', label: 'tool' },
+  retrieval: { bar: 'var(--color-yellow)', soft: 'var(--color-yellow-soft)', icon: '📚', label: 'retrieval' },
+  guardrail: { bar: 'var(--color-pink)', soft: 'var(--color-pink-soft)', icon: '🛡️', label: 'guard' },
 }
 
 export function Waterfall({ spans, active = [], total, title }: { spans: WSpan[]; active?: string[]; total?: number; title?: string }) {
@@ -67,12 +67,12 @@ export function Waterfall({ spans, active = [], total, title }: { spans: WSpan[]
                   style={{
                     left: `${(s.start / T) * 100}%`,
                     width: `max(3px, ${(s.dur / T) * 100}%)`,
-                    background: s.error ? '#ec4647' : k.bar,
-                    boxShadow: isA ? `0 0 0 3px ${k.soft}, 0 0 0 4px ${s.error ? '#ec4647' : k.bar}` : undefined,
+                    background: s.error ? 'var(--color-red)' : k.bar,
+                    boxShadow: isA ? `0 0 0 3px ${k.soft}, 0 0 0 4px ${s.error ? 'var(--color-red)' : k.bar}` : undefined,
                   }}
                 />
                 <span
-                  className={`absolute top-[2px] whitespace-nowrap font-mono text-[10.5px] ${s.dur / T > 0.5 ? 'text-white' : 'text-muted'}`}
+                  className={`absolute top-[2px] whitespace-nowrap font-mono text-[10.5px] ${s.dur / T > 0.5 ? 'text-on-solid' : 'text-muted'}`}
                   style={
                     s.dur / T > 0.5
                       ? { left: `calc(${(s.start / T) * 100}% + 8px)` }
@@ -96,7 +96,7 @@ export function Waterfall({ spans, active = [], total, title }: { spans: WSpan[]
             </span>
           ))}
           <span className="flex items-center gap-1">
-            <span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: '#ec4647' }} />
+            <span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: 'var(--color-red)' }} />
             error
           </span>
         </div>

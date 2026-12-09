@@ -66,6 +66,66 @@ export function shade(hex: string, amount: number): string {
   return rgbToHex(r + (t - r) * p, g + (t - g) * p, b + (t - b) * p)
 }
 
+function hexToHsl(hex: string): [number, number, number] {
+  const [r255, g255, b255] = hexToRgb(hex)
+  const r = r255 / 255
+  const g = g255 / 255
+  const b = b255 / 255
+  const max = Math.max(r, g, b)
+  const min = Math.min(r, g, b)
+  const l = (max + min) / 2
+  if (max === min) return [0, 0, l]
+  const d = max - min
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min)
+  let h: number
+  if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) / 6
+  else if (max === g) h = ((b - r) / d + 2) / 6
+  else h = ((r - g) / d + 4) / 6
+  return [h, s, l]
+}
+
+function hslToHex(h: number, s: number, l: number): string {
+  if (s === 0) {
+    const v = Math.round(l * 255)
+    return rgbToHex(v, v, v)
+  }
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s
+  const p = 2 * l - q
+  const hue = (t: number) => {
+    let tt = t
+    if (tt < 0) tt += 1
+    if (tt > 1) tt -= 1
+    if (tt < 1 / 6) return p + (q - p) * 6 * tt
+    if (tt < 1 / 2) return q
+    if (tt < 2 / 3) return p + (q - p) * (2 / 3 - tt) * 6
+    return p
+  }
+  return rgbToHex(hue(h + 1 / 3) * 255, hue(h) * 255, hue(h - 1 / 3) * 255)
+}
+
+/**
+ * In dark mode, very light surfaces (paper slabs, white boxes, pastel "soft" tints)
+ * are folded down into a deep, lightly tinted charcoal so the isometric scenes stop
+ * looking like a lamp turned on inside a dark room. Vivid colours are left alone.
+ */
+export function surfaceForTheme(hex: string, dark: boolean): string {
+  if (!dark || !hex.startsWith('#')) return hex
+  const [h, s, l] = hexToHsl(hex)
+  if (l < 0.85) return hex
+  const targetL = Math.min(0.24, 0.16 + (1 - s) * 0.025 + Math.min(s, 0.7) * 0.055)
+  const targetS = Math.min(s * 0.9, 0.45)
+  return hslToHex(h, targetS, targetL)
+}
+
+/** Lighten dark label/text colours so they stay readable on a dark page. */
+export function textColorForTheme(hex: string, dark: boolean): string {
+  if (!dark || !hex.startsWith('#')) return hex
+  const [h, s, l] = hexToHsl(hex)
+  if (l >= 0.55) return hex
+  return hslToHex(h, Math.min(s, 0.35), 0.72)
+}
+
+
 /** The three visible faces of a box, light → dark. */
 export function faceColors(base: string) {
   return {

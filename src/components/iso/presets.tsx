@@ -1,6 +1,7 @@
 import { useIso } from './IsoScene'
 import { IsoBlock, IsoCylinder, SlotPill } from './shapes'
-import { project, resolveColor, shade, type IsoBox, type IsoColor } from './iso'
+import { project, resolveColor, shade, surfaceForTheme, type IsoBox, type IsoColor } from './iso'
+import { useTheme } from '@/lib/theme'
 
 type Common = {
   x: number
@@ -156,9 +157,10 @@ IsoPerson.isoBox = (p: Common): IsoBox => {
 /** A floating cloud (cloud providers, the internet, "the API"). x/y/z is the centre point. */
 export function IsoCloud({ x, y, z = 1.5, s = 1, color = 'white', label, sublabel, icon, active, dim, title }: Common & { icon?: string }) {
   const { unit } = useIso()
+  const { isDark } = useTheme()
   const [cx, cy] = project(x, y, z, unit)
   const k = unit * s
-  const base = resolveColor(color)
+  const base = isDark ? shade(surfaceForTheme(resolveColor(color), isDark), 0.22) : resolveColor(color)
   const [gx, gy] = project(x, y, 0, unit)
   return (
     <g style={{ opacity: dim ? 0.28 : 1, transition: 'opacity 400ms' }}>
@@ -172,7 +174,7 @@ export function IsoCloud({ x, y, z = 1.5, s = 1, color = 'white', label, sublabe
           [0.25, -0.12, 0.45],
           [0, 0.15, 0.48],
         ].map(([dx, dy, r], i) => (
-          <circle key={i} cx={cx + dx * k} cy={cy + dy * k} r={r * k} fill={base} stroke={active ? resolveColor('blue') : shade(base, -0.15)} strokeWidth={1.2} />
+          <circle key={i} cx={cx + dx * k} cy={cy + dy * k} r={r * k} fill={base} stroke={active ? resolveColor('blue') : isDark ? shade(base, 0.3) : shade(base, -0.15)} strokeWidth={1.2} />
         ))}
         <rect x={cx - 0.75 * k} y={cy + 0.05 * k} width={1.5 * k} height={0.5 * k} rx={0.25 * k} fill={base} />
         {icon && (

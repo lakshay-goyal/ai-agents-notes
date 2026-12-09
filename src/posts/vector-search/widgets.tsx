@@ -13,7 +13,7 @@ function Toggle<T extends string>({ value, options, onChange }: { value: T; opti
         <button
           key={o.id}
           onClick={() => onChange(o.id)}
-          className={`rounded-full px-3 py-1 text-xs font-semibold transition ${value === o.id ? 'bg-accent text-white shadow-sm' : 'text-ink-soft hover:bg-card'}`}
+          className={`rounded-full px-3 py-1 text-xs font-semibold transition ${value === o.id ? 'bg-accent text-on-solid shadow-sm' : 'text-ink-soft hover:bg-card'}`}
         >
           {o.label}
         </button>
@@ -117,9 +117,9 @@ export function SemanticSpace() {
       <div className="grid gap-5 md:grid-cols-[1fr_230px]">
         <svg viewBox={`0 0 ${W} ${H}`} className="w-full rounded-2xl bg-paper" role="img" aria-label="2-D scatter of words with a query and its nearest neighbours">
           {/* axes */}
-          <line x1={0} y1={oy} x2={W} y2={oy} stroke="#e2dccf" />
-          <line x1={ox} y1={0} x2={ox} y2={H} stroke="#e2dccf" />
-          {norm && <circle cx={ox} cy={oy} r={S} fill="none" stroke="#c9c0ae" strokeDasharray="4 4" />}
+          <line x1={0} y1={oy} x2={W} y2={oy} stroke="var(--color-line-strong)" />
+          <line x1={ox} y1={0} x2={ox} y2={H} stroke="var(--color-line-strong)" />
+          {norm && <circle cx={ox} cy={oy} r={S} fill="none" stroke="var(--color-line-strong)" strokeDasharray="4 4" />}
           {/* rays for cosine/dot: direction is what matters */}
           {metric !== 'l2' &&
             docs.map((d) => (
@@ -141,14 +141,14 @@ export function SemanticSpace() {
           {docs.map((d) => (
             <g key={d.id}>
               <circle cx={tx(d.x)} cy={ty(d.y)} r={5.5} fill={COLORS[d.group]} />
-              <text x={tx(d.x) + (d.lx ?? 0)} y={ty(d.y) + (d.ly ?? 17)} fontSize={10.5} textAnchor={d.anchor ?? 'middle'} fill="#3d3a4b">
+              <text x={tx(d.x) + (d.lx ?? 0)} y={ty(d.y) + (d.ly ?? 17)} fontSize={10.5} textAnchor={d.anchor ?? 'middle'} fill="var(--color-ink-soft)">
                 {d.id}
               </text>
             </g>
           ))}
           <path d={`M ${tx(q.x)} ${ty(q.y) - 9} l 3 6 7 1 -5 5 1 7 -6 -3 -6 3 1 -7 -5 -5 7 -1 z`} fill={COLORS.query} />
-          <circle cx={ox} cy={oy} r={3} fill="#1d1b26" />
-          <text x={ox + 5} y={oy + 13} fontSize={9.5} fill="#6b6878">
+          <circle cx={ox} cy={oy} r={3} fill="var(--color-ink)" />
+          <text x={ox + 5} y={oy + 13} fontSize={9.5} fill="var(--color-muted)">
             origin
           </text>
         </svg>
@@ -269,12 +269,12 @@ export function IvfExplorer() {
           ))}
           {CENTROIDS.map(([cx, cy], i) => (
             <g key={i}>
-              <rect x={cx - 7} y={cy - 7} width={14} height={14} transform={`rotate(45 ${cx} ${cy})`} fill={CL_COLORS[i]} stroke="#1d1b26" strokeWidth={1.5} />
-              {probed.has(i) && <line x1={IVF_Q[0]} y1={IVF_Q[1]} x2={cx} y2={cy} stroke="#1d1b26" strokeOpacity={0.35} strokeDasharray="3 3" />}
+              <rect x={cx - 7} y={cy - 7} width={14} height={14} transform={`rotate(45 ${cx} ${cy})`} fill={CL_COLORS[i]} stroke="var(--color-ink)" strokeWidth={1.5} />
+              {probed.has(i) && <line x1={IVF_Q[0]} y1={IVF_Q[1]} x2={cx} y2={cy} stroke="var(--color-ink)" strokeOpacity={0.35} strokeDasharray="3 3" />}
             </g>
           ))}
           <circle cx={nn.x} cy={nn.y} r={9} fill="none" stroke={found ? '#008a17' : '#ec4647'} strokeWidth={2.5} />
-          <path d={`M ${IVF_Q[0]} ${IVF_Q[1] - 10} l 3.3 6.6 7.7 1.1 -5.5 5.5 1.1 7.7 -6.6 -3.3 -6.6 3.3 1.1 -7.7 -5.5 -5.5 7.7 -1.1 z`} fill="#ec4647" stroke="#fff" strokeWidth={1} />
+          <path d={`M ${IVF_Q[0]} ${IVF_Q[1] - 10} l 3.3 6.6 7.7 1.1 -5.5 5.5 1.1 7.7 -6.6 -3.3 -6.6 3.3 1.1 -7.7 -5.5 -5.5 7.7 -1.1 z`} fill="var(--color-red)" stroke="#fff" strokeWidth={1} />
         </svg>
         <div className="flex flex-col gap-4 text-sm">
           <label className="block">

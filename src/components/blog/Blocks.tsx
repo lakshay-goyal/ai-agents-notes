@@ -67,7 +67,7 @@ export function Term({ tip, children }: { tip: string; children: ReactNode }) {
   return (
     <span className="group relative cursor-help border-b-2 border-dotted border-accent/50 text-ink">
       {children}
-      <span className="pointer-events-none absolute bottom-full left-1/2 z-30 mb-2 w-64 -translate-x-1/2 rounded-xl bg-ink px-3.5 py-2.5 text-[13.5px] font-normal leading-snug text-white opacity-0 shadow-lift transition group-hover:opacity-100">
+      <span className="pointer-events-none absolute bottom-full left-1/2 z-30 mb-2 w-64 -translate-x-1/2 rounded-xl bg-ink px-3.5 py-2.5 text-[13.5px] font-normal leading-snug text-paper opacity-0 shadow-lift transition group-hover:opacity-100">
         {tip}
       </span>
     </span>
@@ -79,9 +79,9 @@ export function Badge({ children, color = 'accent' }: { children: ReactNode; col
     accent: 'bg-accent-soft text-accent',
     blue: 'bg-blue-soft text-blue',
     orange: 'bg-orange-soft text-orange',
-    aqua: 'bg-aqua-soft text-[#00866b]',
-    yellow: 'bg-yellow-soft text-[#9a6a00]',
-    pink: 'bg-pink-soft text-[#c2457a]',
+    aqua: 'bg-aqua-soft text-aqua-ink',
+    yellow: 'bg-yellow-soft text-yellow-ink',
+    pink: 'bg-pink-soft text-pink-ink',
     green: 'bg-green-soft text-green',
     red: 'bg-red-soft text-red',
   }
@@ -121,7 +121,7 @@ export function KeyTakeaways({ items, title = 'Key takeaways' }: { items: ReactN
       <ul className="space-y-3">
         {items.map((it, i) => (
           <li key={i} className="flex gap-3 text-[16px] leading-relaxed text-ink-soft">
-            <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent text-xs font-bold text-white">{i + 1}</span>
+            <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent text-xs font-bold text-on-solid">{i + 1}</span>
             <span>{it}</span>
           </li>
         ))}
@@ -294,7 +294,7 @@ export function Tabs({ tabs }: { tabs: { label: ReactNode; content: ReactNode }[
           <button
             key={j}
             onClick={() => setI(j)}
-            className={`rounded-xl px-4 py-1.5 text-sm font-medium transition ${j === i ? 'bg-ink text-white shadow' : 'text-muted hover:text-ink'}`}
+            className={`rounded-xl px-4 py-1.5 text-sm font-medium transition ${j === i ? 'bg-ink text-paper shadow' : 'text-muted hover:text-ink'}`}
           >
             {t.label}
           </button>
@@ -342,9 +342,9 @@ export type Practice = {
 export type PracticeGroup = { label: string; icon?: string; items: Practice[] }
 
 const PRACTICE_STYLE = {
-  must: { mark: '★', cls: 'bg-red text-white', tag: 'Must' },
-  do: { mark: '✓', cls: 'bg-green text-white', tag: 'Do' },
-  avoid: { mark: '✕', cls: 'bg-orange text-white', tag: 'Avoid' },
+  must: { mark: '★', cls: 'bg-red text-on-solid', tag: 'Must' },
+  do: { mark: '✓', cls: 'bg-green text-on-solid', tag: 'Do' },
+  avoid: { mark: '✕', cls: 'bg-orange text-on-solid', tag: 'Avoid' },
 } as const
 
 /**

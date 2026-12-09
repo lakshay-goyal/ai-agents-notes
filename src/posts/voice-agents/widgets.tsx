@@ -100,7 +100,7 @@ export function TruncationWidget() {
           {WORDS.map((w, i) => (
             <span
               key={i}
-              className={i < heard ? 'rounded bg-[#e3f3e6] px-0.5 text-ink' : 'px-0.5 text-muted line-through decoration-[#ec4647]/50'}
+              className={i < heard ? 'rounded bg-green-soft px-0.5 text-ink' : 'px-0.5 text-muted line-through decoration-red/50'}
             >
               {w}{' '}
             </span>
@@ -108,7 +108,7 @@ export function TruncationWidget() {
         </p>
 
         <div className="mt-5 grid gap-4 md:grid-cols-2">
-          <div className="rounded-2xl border border-[#ec4647]/30 bg-[#fde9e9]/60 p-4">
+          <div className="rounded-2xl border border-red/30 bg-red-soft/60 p-4">
             <div className="text-sm font-semibold text-ink">❌ Naive history (keeps everything generated)</div>
             <div className="mt-2 font-mono text-[12.5px] leading-relaxed text-ink-soft">
               assistant: “{REPLY}”
@@ -120,10 +120,10 @@ export function TruncationWidget() {
               nobody heard.
             </div>
           </div>
-          <div className="rounded-2xl border border-[#008a17]/30 bg-[#e3f3e6]/60 p-4">
+          <div className="rounded-2xl border border-green/30 bg-green-soft/60 p-4">
             <div className="text-sm font-semibold text-ink">✅ Truncated history (only what was played)</div>
             <div className="mt-2 font-mono text-[12.5px] leading-relaxed text-ink-soft">
-              assistant: “{heardText || '…'}” <span className="text-[#ec4647]">[interrupted]</span>
+              assistant: “{heardText || '…'}” <span className="text-red">[interrupted]</span>
               <br />
               user: “Wait, not Tuesday!”
             </div>

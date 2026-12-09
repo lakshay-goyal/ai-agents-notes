@@ -2,14 +2,14 @@ import { useState, type ReactNode } from 'react'
 import { motion } from 'motion/react'
 
 const COLORS = {
-  violet: ['#efebfd', '#6a4ce2'],
-  blue: ['#e6f0fc', '#257de0'],
-  orange: ['#fdeee6', '#f47230'],
-  aqua: ['#e0f6f0', '#00a888'],
-  yellow: ['#fdf4dd', '#d28e05'],
-  pink: ['#fdeef4', '#e24d8b'],
-  green: ['#e3f3e6', '#008a17'],
-  red: ['#fde9e9', '#ec4647'],
+  violet: ['var(--color-accent-soft)', 'var(--color-accent)'],
+  blue: ['var(--color-blue-soft)', 'var(--color-blue)'],
+  orange: ['var(--color-orange-soft)', 'var(--color-orange)'],
+  aqua: ['var(--color-aqua-soft)', 'var(--color-aqua)'],
+  yellow: ['var(--color-yellow-soft)', 'var(--color-yellow)'],
+  pink: ['var(--color-pink-soft)', 'var(--color-pink)'],
+  green: ['var(--color-green-soft)', 'var(--color-green)'],
+  red: ['var(--color-red-soft)', 'var(--color-red)'],
 } as const
 
 export type PipelineStage = {
@@ -55,8 +55,8 @@ export function Pipeline({ stages, caption }: { stages: PipelineStage[]; caption
               </motion.button>
               {i < stages.length - 1 && (
                 <svg className="h-6 w-6 shrink-0 rotate-90 self-center md:rotate-0" viewBox="0 0 24 24">
-                  <path d="M2 12 H19" stroke="#c9c1b3" strokeWidth={2} strokeDasharray="3 3" className="iso-dash" />
-                  <path d="M15 7 L21 12 L15 17" stroke="#9e95a8" strokeWidth={2} fill="none" strokeLinecap="round" strokeLinejoin="round" />
+                  <path d="M2 12 H19" stroke="var(--color-line-strong)" strokeWidth={2} strokeDasharray="3 3" className="iso-dash" />
+                  <path d="M15 7 L21 12 L15 17" stroke="var(--color-muted)" strokeWidth={2} fill="none" strokeLinecap="round" strokeLinejoin="round" />
                 </svg>
               )}
             </div>

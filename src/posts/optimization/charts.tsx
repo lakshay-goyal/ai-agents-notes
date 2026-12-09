@@ -132,9 +132,9 @@ function PtTip({ active, payload }: { active?: boolean; payload?: { payload: Pt 
   const p = payload[0].payload
   if (p.name === 'frontier') return null
   return (
-    <div style={{ ...tooltipProps.contentStyle, background: '#fff', padding: '8px 12px' }}>
+    <div style={{ ...tooltipProps.contentStyle, padding: '8px 12px' }}>
       <div style={{ fontWeight: 600 }}>{p.name}</div>
-      <div style={{ color: '#666' }}>
+      <div style={{ color: 'var(--color-muted)' }}>
         ${p.cost.toFixed(3)} / task · {p.score}% success
       </div>
     </div>

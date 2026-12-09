@@ -61,7 +61,7 @@ function Choice<T extends string>({ label, opts, value, onPick }: { label: strin
           <button
             key={v}
             onClick={() => onPick(v)}
-            className={`rounded-xl border px-3 py-1.5 text-[13.5px] transition ${value === v ? 'border-accent bg-accent text-white shadow-soft' : 'border-line bg-card text-ink-soft hover:border-accent/50'}`}
+            className={`rounded-xl border px-3 py-1.5 text-[13.5px] transition ${value === v ? 'border-accent bg-accent text-on-solid shadow-soft' : 'border-line bg-card text-ink-soft hover:border-accent/50'}`}
           >
             {t}
           </button>

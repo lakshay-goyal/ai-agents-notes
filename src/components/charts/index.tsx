@@ -6,14 +6,42 @@ import type { ReactNode } from 'react'
  * Rules: one y-axis only; ≥2 series → show a <Legend/>; thin marks; recessive grid; always a <Tooltip/>.
  * For scatter/bubble charts use at most the first 3 colours.
  */
-export const SERIES = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'] as const
+/** Chart palette — the CSS variables flip automatically with the page theme. */
+export const SERIES = [
+  'var(--chart-series-1)',
+  'var(--chart-series-2)',
+  'var(--chart-series-3)',
+  'var(--chart-series-4)',
+  'var(--chart-series-5)',
+  'var(--chart-series-6)',
+  'var(--chart-series-7)',
+  'var(--chart-series-8)',
+] as const
 
 /** Sequential (one hue, light → dark) for magnitude / heatmaps. */
-export const SEQUENTIAL = ['#cce3fd', '#9dc8f7', '#6aabf1', '#338ced', '#2370cd', '#1757ac', '#0e3d7e'] as const
+export const SEQUENTIAL = [
+  'var(--chart-seq-1)',
+  'var(--chart-seq-2)',
+  'var(--chart-seq-3)',
+  'var(--chart-seq-4)',
+  'var(--chart-seq-5)',
+  'var(--chart-seq-6)',
+  'var(--chart-seq-7)',
+] as const
 
-export const STATUS = { good: '#0aac23', warning: '#fbb315', serious: '#f18a59', critical: '#dc3c3d' } as const
+export const STATUS = {
+  good: 'var(--chart-status-good)',
+  warning: 'var(--chart-status-warning)',
+  serious: 'var(--chart-status-serious)',
+  critical: 'var(--chart-status-critical)',
+} as const
 
-export const INK = { primary: '#191919', secondary: '#666666', grid: '#e7e7e7', axis: '#c2c2c2' } as const
+export const INK = {
+  primary: 'var(--chart-ink)',
+  secondary: 'var(--chart-ink-secondary)',
+  grid: 'var(--chart-grid)',
+  axis: 'var(--chart-axis)',
+} as const
 
 /** Spread onto <XAxis {...axisProps} /> and <YAxis {...axisProps} /> */
 export const axisProps = {
@@ -29,12 +57,13 @@ export const gridProps = { stroke: INK.grid, strokeDasharray: '0', vertical: fal
 export const tooltipProps = {
   contentStyle: {
     borderRadius: 12,
-    border: '1px solid #ebe5da',
-    boxShadow: '0 8px 24px -12px rgb(29 27 38 / 0.25)',
+    border: '1px solid var(--color-line)',
+    background: 'var(--color-card)',
+    boxShadow: '0 8px 24px -12px rgb(0 0 0 / 0.45)',
     fontSize: 13,
-    color: INK.primary,
+    color: 'var(--chart-ink)',
   },
-  cursor: { stroke: INK.axis, strokeWidth: 1, fill: 'rgb(29 27 38 / 0.04)' },
+  cursor: { stroke: 'var(--chart-axis)', strokeWidth: 1, fill: 'var(--chart-cursor-fill)' },
 } as const
 
 /** Spread onto <Legend {...legendProps} /> — legend text stays in ink colour, never the series colour. */

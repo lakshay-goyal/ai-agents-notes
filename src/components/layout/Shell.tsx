@@ -4,6 +4,7 @@ import { motion, useScroll, useSpring } from 'motion/react'
 import { BookOpen } from 'lucide-react'
 import { POSTS } from '@/content/posts'
 import { useReadPosts } from '@/lib/progress'
+import { ThemeToggle } from './ThemeToggle'
 
 export function Shell({ children }: { children: ReactNode }) {
   const loc = useLocation()
@@ -50,6 +51,7 @@ export function Shell({ children }: { children: ReactNode }) {
                 {read.length}/{POSTS.length}
               </span>
             </div>
+            <ThemeToggle className="ml-1.5" />
           </nav>
         </div>
         {loc.pathname.startsWith('/post/') && <motion.div className="absolute bottom-0 left-0 right-0 h-[3px] origin-left bg-gradient-to-r from-accent via-blue to-aqua" style={{ scaleX: progress }} />}

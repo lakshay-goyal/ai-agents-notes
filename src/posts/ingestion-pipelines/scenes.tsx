@@ -334,7 +334,7 @@ export function ChunkPlayground() {
             <button
               key={x.key}
               onClick={() => setK(x.key)}
-              className={`rounded-full border px-3 py-1 text-[13px] font-medium transition ${x.key === k ? 'border-accent bg-accent text-white' : 'border-line bg-paper text-ink-soft hover:border-accent/50'}`}
+              className={`rounded-full border px-3 py-1 text-[13px] font-medium transition ${x.key === k ? 'border-accent bg-accent text-on-solid' : 'border-line bg-paper text-ink-soft hover:border-accent/50'}`}
             >
               {x.label}
             </button>

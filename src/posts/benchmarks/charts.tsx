@@ -136,7 +136,7 @@ export function CostScoreChart() {
               const p = payload?.[0]?.payload as (typeof cost)[number] | undefined
               if (!p) return null
               return (
-                <div style={{ ...tooltipProps.contentStyle, background: '#fff', padding: '8px 12px' }}>
+                <div style={{ ...tooltipProps.contentStyle, padding: '8px 12px' }}>
                   <b>{p.m}</b>
                   <div>
                     {p.score}% · ${p.cost.toFixed(2)} / task

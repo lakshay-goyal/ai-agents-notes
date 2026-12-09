@@ -55,7 +55,7 @@ export function FlowPlayer({
       <div className="paper-dots px-3 py-4 sm:px-6">{children({ step: i, active, isActive, isDim })}</div>
       <div className="border-t border-line bg-paper/70 px-5 py-4 sm:px-6">
         <div className="flex items-start gap-4">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent font-bold text-white">{i + 1}</div>
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent font-bold text-on-solid">{i + 1}</div>
           <div className="min-h-[72px] flex-1">
             <AnimatePresence mode="wait">
               <motion.div key={i} initial={{ opacity: 0, x: 10 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -10 }} transition={{ duration: 0.22 }}>
@@ -76,7 +76,7 @@ export function FlowPlayer({
                 setPlaying(true)
               } else setPlaying(!playing)
             }}
-            className="flex items-center gap-1.5 rounded-full bg-ink px-4 py-2 text-sm font-medium text-white transition hover:bg-accent"
+            className="flex items-center gap-1.5 rounded-full bg-ink px-4 py-2 text-sm font-medium text-paper transition hover:bg-accent"
           >
             {i === steps.length - 1 && !playing ? <RotateCcw size={14} /> : playing ? <Pause size={14} /> : <Play size={14} />}
             {i === steps.length - 1 && !playing ? 'Replay' : playing ? 'Pause' : 'Play'}

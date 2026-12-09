@@ -111,7 +111,7 @@ export function CostCalculator() {
                   key={o.id}
                   onClick={() => setModelId(o.id)}
                   className={`rounded-full border px-3 py-1.5 text-sm transition ${
-                    modelId === o.id ? 'border-accent bg-accent text-white' : 'border-line bg-card text-ink hover:border-accent'
+                    modelId === o.id ? 'border-accent bg-accent text-on-solid' : 'border-line bg-card text-ink hover:border-accent'
                   }`}
                 >
                   {o.label}
@@ -186,7 +186,7 @@ export function CostCalculator() {
             </div>
             <div className="mt-1 flex justify-between">
               <span className="text-ink-soft">Caching saves you</span>
-              <span className="font-mono font-semibold" style={{ color: '#008a17' }}>
+              <span className="font-mono font-semibold" style={{ color: 'var(--color-green)' }}>
                 {money(saved)} ({r.noCache ? ((saved / r.noCache) * 100).toFixed(0) : 0}%)
               </span>
             </div>

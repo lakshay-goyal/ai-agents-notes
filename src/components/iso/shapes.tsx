@@ -1,6 +1,7 @@
 import { useId, type ReactNode } from 'react'
 import { LabelSlot, useIso } from './IsoScene'
-import { faceColors, project, pts, resolveColor, shade, COS30, type IsoBox, type IsoColor, type Vec3 } from './iso'
+import { faceColors, project, pts, resolveColor, shade, surfaceForTheme, textColorForTheme, COS30, type IsoBox, type IsoColor, type Vec3 } from './iso'
+import { useTheme } from '@/lib/theme'
 
 /* -------------------------------------------------------------------------- */
 /*  Shared bits                                                               */
@@ -42,6 +43,7 @@ export function Pill({
   variant?: 'pill' | 'plain' | 'dark'
 }) {
   const [cx, cy] = at
+  const { isDark } = useTheme()
   const textLen = typeof text === 'string' ? text.length : 8
   const subLen = typeof sub === 'string' ? sub.length : 0
   const w = Math.max(textLen * 7.4, subLen * 6) + 22
@@ -49,18 +51,22 @@ export function Pill({
   if (variant === 'plain') {
     return (
       <g>
-        <text x={cx} y={cy + 4} textAnchor="middle" fontSize={13} fontWeight={600} fill="#1d1b26" fontFamily="Inter Variable, sans-serif">
+        <text x={cx} y={cy + 4} textAnchor="middle" fontSize={13} fontWeight={600} fill={isDark ? '#e9e4f2' : '#1d1b26'} fontFamily="Inter Variable, sans-serif">
           {text}
         </text>
         {sub && (
-          <text x={cx} y={cy + 20} textAnchor="middle" fontSize={11} fill="#6b6878" fontFamily="Inter Variable, sans-serif">
+          <text x={cx} y={cy + 20} textAnchor="middle" fontSize={11} fill={isDark ? '#aaa3bb' : '#6b6878'} fontFamily="Inter Variable, sans-serif">
             {sub}
           </text>
         )}
       </g>
     )
   }
-  const dark = variant === 'dark'
+  const emphasis = variant === 'dark'
+  const fill = emphasis ? (isDark ? '#f3eff8' : '#1d1b26') : isDark ? '#241f30' : '#ffffff'
+  const border = color ?? (emphasis ? (isDark ? '#f3eff8' : '#1d1b26') : isDark ? '#443d55' : '#e3dccf')
+  const labelFill = emphasis ? (isDark ? '#17141d' : '#ffffff') : isDark ? '#f3eff8' : '#1d1b26'
+  const subFill = emphasis ? (isDark ? '#5b5468' : '#c9c5d6') : isDark ? '#aaa3bb' : '#6b6878'
   return (
     <g>
       <rect
@@ -69,10 +75,10 @@ export function Pill({
         width={w}
         height={h}
         rx={12}
-        fill={dark ? '#1d1b26' : '#ffffff'}
-        stroke={color ?? (dark ? '#1d1b26' : '#e3dccf')}
+        fill={fill}
+        stroke={border}
         strokeWidth={1.2}
-        style={{ filter: 'drop-shadow(0 2px 3px rgb(29 27 38 / 0.10))' }}
+        style={{ filter: isDark ? 'drop-shadow(0 2px 3px rgb(0 0 0 / 0.45))' : 'drop-shadow(0 2px 3px rgb(29 27 38 / 0.10))' }}
       />
       <text
         x={cx}
@@ -80,13 +86,13 @@ export function Pill({
         textAnchor="middle"
         fontSize={12.5}
         fontWeight={600}
-        fill={dark ? '#fff' : '#1d1b26'}
+        fill={labelFill}
         fontFamily="Inter Variable, sans-serif"
       >
         {text}
       </text>
       {sub && (
-        <text x={cx} y={cy + 19} textAnchor="middle" fontSize={10.5} fill={dark ? '#c9c5d6' : '#6b6878'} fontFamily="Inter Variable, sans-serif">
+        <text x={cx} y={cy + 19} textAnchor="middle" fontSize={10.5} fill={subFill} fontFamily="Inter Variable, sans-serif">
           {sub}
         </text>
       )}
@@ -137,6 +143,7 @@ export type IsoBlockProps = Interactive & {
 
 export function IsoBlock(props: IsoBlockProps) {
   const { unit } = useIso()
+  const { isDark } = useTheme()
   const {
     x,
     y,
@@ -159,7 +166,7 @@ export function IsoBlock(props: IsoBlockProps) {
     stroke,
     shine = true,
   } = props
-  const base = resolveColor(color)
+  const base = surfaceForTheme(resolveColor(color), isDark)
   const f = faceColors(base)
   const P = (a: number, b: number, c: number) => project(a, b, c, unit)
 
@@ -196,7 +203,7 @@ export function IsoBlock(props: IsoBlockProps) {
       <polygon points={pts(right)} fill={f.right} fillOpacity={op} stroke={st} strokeWidth={1} strokeLinejoin="round" />
       <polygon points={pts(top)} fill={f.top} fillOpacity={glass ? 0.45 : 1} stroke={st} strokeWidth={1} strokeLinejoin="round" />
       {shine && !glass && (
-        <polyline points={pts([top[3], top[0], top[1]])} fill="none" stroke="#ffffff" strokeOpacity={0.55} strokeWidth={1.4} />
+        <polyline points={pts([top[3], top[0], top[1]])} fill="none" stroke="#ffffff" strokeOpacity={isDark ? 0.22 : 0.55} strokeWidth={1.4} />
       )}
       {topText && (
         <text
@@ -258,8 +265,10 @@ IsoPlatform.isoLayer = -1
 /*  IsoGrid — a dotted floor grid                                             */
 /* -------------------------------------------------------------------------- */
 
-export function IsoGrid({ x = 0, y = 0, cols = 8, rows = 8, z = 0, color = '#d9d1c3' }: { x?: number; y?: number; cols?: number; rows?: number; z?: number; color?: string; layer?: number }) {
+export function IsoGrid({ x = 0, y = 0, cols = 8, rows = 8, z = 0, color }: { x?: number; y?: number; cols?: number; rows?: number; z?: number; color?: string; layer?: number }) {
   const { unit } = useIso()
+  const { isDark } = useTheme()
+  const stroke = color ? textColorForTheme(color, isDark) : isDark ? '#3a3547' : '#d9d1c3'
   const lines: ReactNode[] = []
   for (let i = 0; i <= cols; i++) {
     const a = project(x + i, y, z, unit)
@@ -272,7 +281,7 @@ export function IsoGrid({ x = 0, y = 0, cols = 8, rows = 8, z = 0, color = '#d9d
     lines.push(<line key={`r${j}`} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} />)
   }
   return (
-    <g stroke={color} strokeWidth={1} strokeDasharray="2 5" opacity={0.9}>
+    <g stroke={stroke} strokeWidth={1} strokeDasharray="2 5" opacity={0.9}>
       {lines}
     </g>
   )
@@ -301,9 +310,10 @@ export type IsoCylinderProps = Interactive & {
 
 export function IsoCylinder(props: IsoCylinderProps) {
   const { unit } = useIso()
+  const { isDark } = useTheme()
   const uid = useId().replace(/:/g, '')
   const { x, y, z = 0, r = 0.5, h = 1, color = 'aqua', icon, label, sublabel, labelPos = 'bottom', rings = 0, active, dim, float, onClick, title } = props
-  const base = resolveColor(color)
+  const base = surfaceForTheme(resolveColor(color), isDark)
   const f = faceColors(base)
   const rx = r * 1.2247 * unit
   const ry = r * 0.7071 * unit
@@ -365,9 +375,10 @@ export type IsoOrbProps = Interactive & {
 
 export function IsoOrb(props: IsoOrbProps) {
   const { unit } = useIso()
+  const { isDark } = useTheme()
   const uid = useId().replace(/:/g, '')
   const { x, y, z = 0.4, r = 0.6, color = 'violet', icon, label, sublabel, labelPos = 'bottom', active, dim, float = true, onClick, title } = props
-  const base = resolveColor(color)
+  const base = surfaceForTheme(resolveColor(color), isDark)
   const R = r * unit * 1.05
   const [gx, gy] = project(x, y, 0, unit)
   const [cx, cy] = project(x, y, z + r, unit)
@@ -435,6 +446,7 @@ export type IsoConnectorProps = {
 
 export function IsoConnector(props: IsoConnectorProps) {
   const { unit } = useIso()
+  const { isDark } = useTheme()
   const uid = useId().replace(/:/g, '')
   const {
     from,
@@ -453,7 +465,7 @@ export function IsoConnector(props: IsoConnectorProps) {
     dim,
     width = 2,
   } = props
-  const base = resolveColor(color)
+  const base = color === 'ink' && isDark ? '#c5bfd4' : resolveColor(color)
   let path3: Vec3[]
   if (via) path3 = [from, ...via, to]
   else if (route === 'elbow-x') path3 = [from, [to[0], from[1], from[2]], [to[0], to[1], to[2]]]
@@ -552,7 +564,7 @@ export function IsoText({
   z = 0,
   text,
   size = 16,
-  color = '#6b6878',
+  color,
   axis = 'x',
   weight = 700,
 }: {
@@ -568,10 +580,12 @@ export function IsoText({
   layer?: number
 }) {
   const { unit } = useIso()
+  const { isDark } = useTheme()
   const [sx, sy] = project(x, y, z, unit)
+  const fill = color ? textColorForTheme(color, isDark) : isDark ? '#a49bb5' : '#6b6878'
   const m = axis === 'x' ? `matrix(${COS30},0.5,${-COS30},0.5,${sx},${sy})` : `matrix(${COS30},-0.5,${COS30},0.5,${sx},${sy})`
   return (
-    <text transform={m} fontSize={size} fontWeight={weight} fill={color} fontFamily="Inter Variable, sans-serif" letterSpacing={1}>
+    <text transform={m} fontSize={size} fontWeight={weight} fill={fill} fontFamily="Inter Variable, sans-serif" letterSpacing={1}>
       {text}
     </text>
   )

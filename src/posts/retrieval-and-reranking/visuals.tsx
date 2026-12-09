@@ -17,7 +17,7 @@ export function TokenBudgetBar() {
       <div className="mb-4 text-sm text-muted">Decide the split up front, then make retrieval fill its slot — not the whole window. Numbers are an example, not a rule.</div>
       <div className="flex h-10 w-full overflow-hidden rounded-xl border border-line">
         {BUDGET.map((b) => (
-          <div key={b.label} className={`${b.cls} flex items-center justify-center text-[11px] font-semibold text-white`} style={{ width: `${(b.tokens / total) * 100}%` }} title={`${b.label}: ${b.tokens} tokens`}>
+          <div key={b.label} className={`${b.cls} flex items-center justify-center text-[11px] font-semibold ${b.cls === 'bg-line-strong' ? 'text-ink' : 'text-on-solid'}`} style={{ width: `${(b.tokens / total) * 100}%` }} title={`${b.label}: ${b.tokens} tokens`}>
             {b.tokens >= 1500 ? `${(b.tokens / 1000).toFixed(1)}k` : ''}
           </div>
         ))}
@@ -51,14 +51,14 @@ export function DocOrderStrip() {
         {ATTN.map((a, i) => (
           <div key={i} className="flex flex-1 flex-col items-center gap-1.5">
             <div className="w-full rounded-t-lg bg-blue/80" style={{ height: `${a * 90}px` }} />
-            <div className={`flex h-9 w-full items-center justify-center rounded-lg text-sm font-bold ${ORDER[i] <= 2 ? 'bg-green text-white' : ORDER[i] >= 7 ? 'bg-line text-muted' : 'bg-aqua-soft text-ink'}`}>
+            <div className={`flex h-9 w-full items-center justify-center rounded-lg text-sm font-bold ${ORDER[i] <= 2 ? 'bg-green text-on-solid' : ORDER[i] >= 7 ? 'bg-line text-muted' : 'bg-aqua-soft text-ink'}`}>
               #{ORDER[i]}
             </div>
           </div>
         ))}
         <div className="flex flex-col items-center gap-1.5">
           <div className="h-[30px]" />
-          <div className="flex h-9 items-center rounded-lg bg-orange px-3 text-sm font-bold text-white">❓ question</div>
+          <div className="flex h-9 items-center rounded-lg bg-orange px-3 text-sm font-bold text-on-solid">❓ question</div>
         </div>
       </div>
       <div className="mt-3 flex justify-between text-xs text-muted">

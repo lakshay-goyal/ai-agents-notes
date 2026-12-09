@@ -90,7 +90,7 @@ export function DecisionTree() {
             <div className="mt-1 font-display text-xl font-semibold text-ink">{cur.text}</div>
             <div className="mt-1 text-sm text-muted">{cur.hint}</div>
             <div className="mt-4 flex gap-3">
-              <button type="button" onClick={() => answer('yes')} className="rounded-full bg-ink px-5 py-2 text-sm font-semibold text-white hover:bg-green">
+              <button type="button" onClick={() => answer('yes')} className="rounded-full bg-ink px-5 py-2 text-sm font-semibold text-paper hover:bg-green">
                 Yes
               </button>
               <button type="button" onClick={() => answer('no')} className="rounded-full border border-line-strong px-5 py-2 text-sm font-semibold text-ink hover:border-red hover:text-red">

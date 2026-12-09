@@ -5,14 +5,14 @@ import { PostLink } from '@/kit'
 import { CATS, TERMS, type Cat } from './terms'
 
 const CHIP: Record<string, { on: string; off: string; dot: string }> = {
-  aqua: { on: 'bg-aqua text-white border-aqua', off: 'bg-aqua-soft text-ink-soft border-transparent', dot: 'bg-aqua' },
-  violet: { on: 'bg-accent text-white border-accent', off: 'bg-accent-soft text-ink-soft border-transparent', dot: 'bg-accent' },
-  blue: { on: 'bg-blue text-white border-blue', off: 'bg-blue-soft text-ink-soft border-transparent', dot: 'bg-blue' },
-  yellow: { on: 'bg-yellow text-white border-yellow', off: 'bg-yellow-soft text-ink-soft border-transparent', dot: 'bg-yellow' },
-  pink: { on: 'bg-pink text-white border-pink', off: 'bg-pink-soft text-ink-soft border-transparent', dot: 'bg-pink' },
-  red: { on: 'bg-red text-white border-red', off: 'bg-red-soft text-ink-soft border-transparent', dot: 'bg-red' },
-  orange: { on: 'bg-orange text-white border-orange', off: 'bg-orange-soft text-ink-soft border-transparent', dot: 'bg-orange' },
-  green: { on: 'bg-green text-white border-green', off: 'bg-green-soft text-ink-soft border-transparent', dot: 'bg-green' },
+  aqua: { on: 'bg-aqua text-on-solid border-aqua', off: 'bg-aqua-soft text-ink-soft border-transparent', dot: 'bg-aqua' },
+  violet: { on: 'bg-accent text-on-solid border-accent', off: 'bg-accent-soft text-ink-soft border-transparent', dot: 'bg-accent' },
+  blue: { on: 'bg-blue text-on-solid border-blue', off: 'bg-blue-soft text-ink-soft border-transparent', dot: 'bg-blue' },
+  yellow: { on: 'bg-yellow text-on-solid border-yellow', off: 'bg-yellow-soft text-ink-soft border-transparent', dot: 'bg-yellow' },
+  pink: { on: 'bg-pink text-on-solid border-pink', off: 'bg-pink-soft text-ink-soft border-transparent', dot: 'bg-pink' },
+  red: { on: 'bg-red text-on-solid border-red', off: 'bg-red-soft text-ink-soft border-transparent', dot: 'bg-red' },
+  orange: { on: 'bg-orange text-on-solid border-orange', off: 'bg-orange-soft text-ink-soft border-transparent', dot: 'bg-orange' },
+  green: { on: 'bg-green text-on-solid border-green', off: 'bg-green-soft text-ink-soft border-transparent', dot: 'bg-green' },
 }
 const catColor = (c: Cat) => CATS.find((x) => x.id === c)!.color
 const catEmoji = (c: Cat) => CATS.find((x) => x.id === c)!.emoji
@@ -97,7 +97,7 @@ export function GlossaryExplorer() {
         <div className="mt-3 flex flex-wrap gap-1.5">
           <button
             onClick={() => setCats([])}
-            className={`rounded-full border px-3 py-1 text-[13px] font-medium transition ${cats.length === 0 ? 'border-ink bg-ink text-white' : 'border-line bg-card text-ink-soft hover:border-line-strong'}`}
+            className={`rounded-full border px-3 py-1 text-[13px] font-medium transition ${cats.length === 0 ? 'border-ink bg-ink text-paper' : 'border-line bg-card text-ink-soft hover:border-line-strong'}`}
           >
             All · {TERMS.length}
           </button>
@@ -120,7 +120,7 @@ export function GlossaryExplorer() {
                 key={L}
                 disabled={!has}
                 onClick={() => jump(L)}
-                className={`h-7 w-[25px] rounded-md text-[12.5px] font-semibold transition ${has ? 'text-ink hover:bg-accent hover:text-white' : 'cursor-default text-line-strong'}`}
+                className={`h-7 w-[25px] rounded-md text-[12.5px] font-semibold transition ${has ? 'text-ink hover:bg-accent hover:text-on-solid' : 'cursor-default text-line-strong'}`}
               >
                 {L}
               </button>
@@ -149,7 +149,7 @@ export function GlossaryExplorer() {
       {[...groups.entries()].map(([L, items]) => (
         <section key={L} id={`gl-${L}`} className="mt-8 scroll-mt-[290px]">
           <div className="mb-3 flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-ink font-display text-xl font-semibold text-white">{L}</div>
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-ink font-display text-xl font-semibold text-paper">{L}</div>
             <div className="h-px flex-1 bg-line" />
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

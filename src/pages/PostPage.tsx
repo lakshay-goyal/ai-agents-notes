@@ -6,9 +6,9 @@ import { PARTS, POSTS, partOf, postBySlug } from '@/content/posts'
 import { toggleRead, useReadPosts } from '@/lib/progress'
 
 const LEVEL_CLS = {
-  Beginner: 'bg-aqua-soft text-[#00866b]',
+  Beginner: 'bg-aqua-soft text-aqua-ink',
   Intermediate: 'bg-blue-soft text-blue',
-  Advanced: 'bg-pink-soft text-[#c2457a]',
+  Advanced: 'bg-pink-soft text-pink-ink',
 }
 
 function Sidebar({ current }: { current: string }) {
@@ -29,7 +29,7 @@ function Sidebar({ current }: { current: string }) {
                 to={`/post/${p.slug}`}
                 className={`flex items-center gap-2 rounded-lg px-2 py-1.5 text-[13.5px] leading-snug transition ${isCur ? 'bg-card font-semibold text-ink shadow-soft' : 'text-ink-soft hover:bg-line/40 hover:text-ink'}`}
               >
-                <span className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[9px] ${done ? 'bg-aqua text-white' : 'border border-line-strong'}`}>{done && '✓'}</span>
+                <span className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[9px] ${done ? 'bg-aqua text-on-solid' : 'border border-line-strong'}`}>{done && '✓'}</span>
                 <span>{p.title}</span>
               </Link>
             )
@@ -158,7 +158,7 @@ export default function PostPage() {
           <div className="mt-16 flex justify-center">
             <button
               onClick={() => toggleRead(slug)}
-              className={`flex items-center gap-2 rounded-full px-6 py-3 font-semibold shadow-soft transition ${done ? 'bg-aqua text-white' : 'border-2 border-dashed border-aqua/60 bg-card text-ink hover:bg-aqua-soft'}`}
+              className={`flex items-center gap-2 rounded-full px-6 py-3 font-semibold shadow-soft transition ${done ? 'bg-aqua text-on-solid' : 'border-2 border-dashed border-aqua/60 bg-card text-ink hover:bg-aqua-soft'}`}
             >
               <Check size={18} /> {done ? 'Marked as read — nice work!' : 'Mark this chapter as read'}
             </button>

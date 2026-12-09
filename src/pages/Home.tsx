@@ -74,7 +74,7 @@ export default function Home() {
               <span className="h-2 w-2 animate-pulse rounded-full bg-aqua" /> My personal field guide · {POSTS.length} chapters
             </div>
             <h1 className="mt-6 font-display text-[3rem] font-semibold leading-[1.03] tracking-tight text-ink sm:text-[4.2rem]">
-              Master <span className="relative whitespace-nowrap text-accent">AI agents<svg className="absolute -bottom-2 left-0 w-full" viewBox="0 0 200 12" preserveAspectRatio="none"><path d="M2 9 Q 50 2 100 7 T 198 5" stroke="#f2a600" strokeWidth="4" fill="none" strokeLinecap="round" /></svg></span>
+              Master <span className="relative whitespace-nowrap text-accent">AI agents<svg className="absolute -bottom-2 left-0 w-full" viewBox="0 0 200 12" preserveAspectRatio="none"><path d="M2 9 Q 50 2 100 7 T 198 5" stroke="var(--color-yellow)" strokeWidth="4" fill="none" strokeLinecap="round" /></svg></span>
               <br />
               from zero to production.
             </h1>
@@ -82,7 +82,7 @@ export default function Home() {
               Plain-English, highly visual notes on how AI agents work, how RAG and memory really work under the hood, how to build agents with and without frameworks, and how to evaluate, secure, optimise and deploy them to the cloud.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
-              <Link to={`/post/${firstUnread.slug}`} className="group flex items-center gap-2 rounded-full bg-ink px-6 py-3.5 font-semibold text-white shadow-lift transition hover:bg-accent">
+              <Link to={`/post/${firstUnread.slug}`} className="group flex items-center gap-2 rounded-full bg-ink px-6 py-3.5 font-semibold text-paper shadow-lift transition hover:bg-accent">
                 {read.length ? 'Continue reading' : 'Start with chapter 1'} <ArrowRight size={18} className="transition group-hover:translate-x-1" />
               </Link>
               <a href="#chapters" onClick={(e) => { e.preventDefault(); document.getElementById('chapters')?.scrollIntoView({ behavior: 'smooth' }) }} className="rounded-full border border-line-strong bg-card px-6 py-3.5 font-semibold text-ink transition hover:border-accent">
@@ -152,7 +152,7 @@ export default function Home() {
                             <Clock size={13} /> {p.minutes} min
                           </span>
                           <span>· {p.level}</span>
-                          {done && <span className="ml-auto rounded-full bg-aqua-soft px-2 py-0.5 font-semibold text-[#00866b]">✓ Read</span>}
+                          {done && <span className="ml-auto rounded-full bg-aqua-soft px-2 py-0.5 font-semibold text-aqua-ink">✓ Read</span>}
                         </div>
                       </Link>
                     </motion.div>
