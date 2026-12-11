@@ -22,22 +22,34 @@ import {
 } from '@/kit'
 import { BenchGrid } from './BenchCard'
 import { CostScoreChart, HarnessChart, MetrChart, NoiseChart, SaturationChart } from './charts'
-import { COMPARE_BASH, INSPECT_PY, REPORT_YAML, TASK_SPEC } from './code'
+import { COMPARE_BASH, INSPECT_PY, LM_EVAL_SAMPLE, LM_EVAL_SMOKE, REPORT_YAML, TASK_SPEC } from './code'
 import { CODING, KNOWLEDGE, TOOLS, WEB } from './data'
 import { ContaminationScene, HarnessScene, ObstacleCourseFlow } from './scenes'
+import { AgenticSection } from './sections-agentic'
+import { CodingSection } from './sections-coding'
+import { InstructionFollowingSection } from './sections-instruction-following'
+import { KnowledgeSection } from './sections-knowledge'
+import { LeaderboardsSection } from './sections-leaderboards'
+import { LongContextSection } from './sections-long-context'
+import { MathsSection } from './sections-maths'
+import { MultimodalSection } from './sections-multimodal'
+import { OverviewSection } from './sections-overview'
+import { ReasoningSection } from './sections-reasoning'
+import { SafetySection } from './sections-safety'
 
 export default function Post() {
   return (
     <>
       <Lead>
-        Every model launch comes with a wall of benchmark numbers: “84.7% on Terminal-Bench!”, “97% on SWE-bench Verified!”. In this chapter you’ll
-        learn what each famous agent benchmark actually asks the agent to do, how it’s scored, and — most importantly — how to read those numbers
-        without getting fooled.
+        Every model launch comes with a wall of benchmark numbers: “92% on GPQA Diamond!”, “84.7% on Terminal-Bench!”, “#1 on the Arena!”. This
+        chapter is a field guide to all of them: the nine capability domains, how each famous benchmark is built and scored, why each one was
+        replaced by the next, how leaderboards work, and how to read the numbers without getting fooled.
       </Lead>
 
       <p>
-        Spoiler: benchmarks are useful for picking a starting point. They are terrible at telling you whether an agent will work <em>for you</em>.
-        By the end you’ll know why, and how to build the benchmark that actually matters: your own.
+        Spoiler: benchmarks are great for building a shortlist and terrible at telling you whether a model will work <em>for you</em>. The page
+        is long, so use the table of contents: read the map, then jump to the domains your product depends on. Every domain ends with a
+        “using this when choosing a model” box.
       </p>
 
       {/* ------------------------------------------------------------------ */}
@@ -70,12 +82,29 @@ export default function Post() {
         ]}
       />
 
+      <Callout type="info" title="New to model evals?">
+        The <PostLink to="evaluation">evals chapter</PostLink> explains what every benchmark is made of (dataset, run configuration, scoring,
+        aggregation), what pass@1, pass@k and maj@k mean, and how an eval harness works. This chapter assumes those basics and goes deep on the
+        benchmarks themselves.
+      </Callout>
+
+      <OverviewSection />
+      <KnowledgeSection />
+      <ReasoningSection />
+      <MathsSection />
+      <CodingSection />
+      <InstructionFollowingSection />
+      <LongContextSection />
+      <MultimodalSection />
+      <SafetySection />
+      <AgenticSection />
+
       {/* ------------------------------------------------------------------ */}
       <Section id="obstacle-course" emoji="🏃">
         The obstacle course
       </Section>
       <p>
-        Think of the public benchmarks as an obstacle course. Each station tests one kind of skill. Step through it to meet the main families, then
+        Think of the public agent benchmarks as an obstacle course. Each station tests one kind of agent skill. Step through it to meet the main families, then
         we’ll look at each one up close.
       </p>
       <ObstacleCourseFlow />
@@ -199,11 +228,17 @@ export default function Post() {
         ]}
       />
 
+      <LeaderboardsSection />
+
       {/* ------------------------------------------------------------------ */}
       <Section id="reading-the-numbers" emoji="🧐">
         How to read benchmark numbers without getting fooled
       </Section>
-      <p>Six traps catch almost everyone. Learn to spot them and you’ll read launch posts like a pro.</p>
+      <p>
+        Every domain above has its own gotchas, but six traps cut across all of them and catch almost everyone. The examples here are agentic,
+        because that’s where the traps bite hardest, but each applies just as much to a knowledge or maths score. Learn to spot them and you’ll
+        read launch posts like a pro.
+      </p>
 
       <h3>Trap 1 — Contamination</h3>
       <p>
@@ -285,6 +320,18 @@ export default function Post() {
         runs over different times and days. Treat leads under ~3 points with scepticism until configs are documented and matched — “a few-point
         lead might signal a real capability gap — or it might just be a bigger VM.”
       </Callout>
+
+      <h3>Five more traps the domain deep dives keep running into</h3>
+      <CompareTable
+        columns={['Trap', 'What goes wrong', 'Where you saw it', 'Defence']}
+        rows={[
+          [<strong>Judge drift</strong>, 'Scores graded by an LLM judge change when the judge model is upgraded, so a 2023 score and a 2026 score aren’t comparable', <>TruthfulQA generation mode, SimpleQA, HLE, MT-Bench, safety ASR (<a href="#safety">safety</a>)</>, 'Compare only runs graded by the same judge version; prefer deterministic checks where possible'],
+          [<strong>Selecting vs generating</strong>, 'Picking from options is far easier than producing an answer; MCQ scores flatter models', <>MMLU vs SimpleQA (<a href="#knowledge">knowledge</a>), MMBench CircularEval (<a href="#multimodal">multimodal</a>)</>, 'Look for generation-based or consistency-scored variants'],
+          [<strong>Failure-filtered datasets</strong>, 'Questions kept only because a particular model failed them are biased against that model family and away from everyday questions', 'SimpleQA (filtered against GPT-4), HLE, adversarially filtered reasoning sets', 'Read how items were selected; don’t over-read gaps between model families'],
+          [<strong>Tiny test sets</strong>, 'A handful of items gives huge error bars', <>AIME (30 problems), GPQA Diamond (198), Terminal-Bench (89) (<a href="#maths">maths</a>)</>, 'Pool several sets, run repeats, report confidence intervals'],
+          [<strong>Hidden compute</strong>, 'One headline number hides how many samples, how much thinking and which tools were used', <>maj@64 vs pass@1, reasoning effort, ARC-AGI cost per task (<a href="#reasoning">reasoning</a>)</>, 'Demand the full protocol: samples, effort, tools, cost per task'],
+        ]}
+      />
 
       <Quiz
         question="A launch post says “our agent scores 82% on Terminal-Bench 2.0, beating Model Z’s 74%”. What should you check first?"
@@ -450,6 +497,17 @@ claude-haiku-5-5      0.81     0.58     0.012    12      ~45 min
         Sometimes you <em>do</em> want a public number: to sanity-check a vendor claim, to test your harness against others, or to publish. Then
         the run configuration is part of the result. Write it down in a machine-readable report next to the score:
       </p>
+      <p>
+        Start small. Open-source harnesses ship most famous benchmarks ready to run, so a smoke test on 20 questions costs cents and tells you
+        whether your setup works before you pay for the full set. Always keep the per-question log: when a score looks wrong, the answer is
+        almost always in how individual answers were extracted and graded.
+      </p>
+      <CodeTabs
+        tabs={[
+          { label: 'Smoke test (lm-eval)', lang: 'bash', code: LM_EVAL_SMOKE, title: 'terminal' },
+          { label: 'One logged sample', lang: 'json', code: LM_EVAL_SAMPLE, title: 'results/…/samples_gsm8k_cot.jsonl (one record, pretty-printed)' },
+        ]}
+      />
       <CodeBlock code={REPORT_YAML} lang="yaml" title="bench/reports/2026-12-08-terminal-bench.yaml" caption="Illustrative numbers. Every field here has been shown to move scores by several points." />
       <Callout type="danger" title="Keep your private benchmark private">
         Don’t paste internal tasks into public chat tools, shared notebooks or vendor “prompt improvement” features, and don’t let them leak into
@@ -464,6 +522,20 @@ claude-haiku-5-5      0.81     0.58     0.012    12      ~45 min
       </Section>
       <BestPractices
         groups={[
+          {
+            label: 'Reading domain benchmarks',
+            icon: '🗺️',
+            items: [
+              { level: 'must', title: 'Read the domain your product depends on, not the headline', detail: <>A strict-JSON bot needs instruction-following scores; a contract reviewer needs effective context length; a coding agent needs SWE-bench Pro / Terminal-Bench. See <a href="#benchmark-map">the map</a>.</> },
+              { level: 'must', title: 'Demand the full protocol behind every number', detail: <>Model variant and effort, split, prompt and shots, tools, samples and selection rule (pass@1 vs maj@k), token budget, answer checker or judge version, cost per task, date.</> },
+              { level: 'must', title: 'Test your own output contract and constraints', detail: <>Models can score 100% on a familiar format and ~50% on a near-identical unfamiliar one. Benchmark the exact schema your parser expects.</> },
+              { level: 'do', title: 'Prefer fresh, hardened or consistency-scored variants', detail: <>MMLU-Pro over MMLU, HumanEval+ and LiveCodeBench over HumanEval, MMMU-Pro over MMMU, fresh contests over AIME 2024, CircularEval over single-pass MCQ.</> },
+              { level: 'do', title: 'Check calibration and over-refusal, not just accuracy', detail: <>SimpleQA “not attempted” and incorrect rates, HLE calibration error, XSTest-style false refusals next to attack success rate.</> },
+              { level: 'do', title: 'Compare reasoning models at the effort level you’ll ship', detail: <>Top scores usually come from the most expensive setting. Plot score against cost and latency.</> },
+              { level: 'avoid', title: 'Reading the last few points of a saturated or tiny benchmark', detail: <>GPQA Diamond (198 items), AIME (30), MMLU (~6.5% bad labels): close scores are ties.</> },
+              { level: 'avoid', title: 'Treating an Arena rank as correctness or instruction following', detail: <>Preference votes reward style (length, formatting, confidence). Use style-controlled ratings and task-specific boards.</> },
+            ],
+          },
           {
             label: 'Reading public numbers',
             icon: '🧐',
@@ -505,18 +577,97 @@ claude-haiku-5-5      0.81     0.58     0.012    12      ~45 min
       <KeyTakeaways
         items={[
           'A benchmark is a public, standardized eval. Great for shortlisting models; weak for deciding what YOU should ship.',
-          'Know the families: coding (SWE-bench, Terminal-Bench), tools/conversation (τ²-bench, BFCL), web/computer (WebArena, OSWorld), research (GAIA, BrowseComp, HLE), long-horizon (METR, MLE-bench).',
-          'Benchmarks saturate fast: SWE-bench Verified went from 33% to 97% in two years; OSWorld’s best agents now beat the human baseline.',
-          'Six traps: contamination, saturation & sampling noise (±9 points on an 89-task benchmark), harness effects (~10–20 point swings), ignoring cost, self-reported vs independent runs, and infrastructure noise (6 points from VM sizing alone).',
-          'Map your agent to its closest station (τ²-bench, SWE-bench Pro, MCPMark, OSWorld…) to shortlist — then measure the gap with your own tasks.',
-          'METR’s time horizon (~40 h at 50% success in Nov 2026, doubling every few months) is the best single trend line — but 50% ≠ reliable.',
-          'Use a funnel: public boards → internal benchmark → regression & safety → shadow/canary → monitoring. Benchmarks only speed up the first stage.',
-          'Build your own private benchmark from production tasks, in your harness, with trials, error bars, cost and pass^k — keep it secret, version the run config, and re-run it on a schedule.',
+          'Nine domains, nine instruments: knowledge, reasoning, maths, coding, instruction following, long context, multimodal, safety and agentic. A top score in one says little about the others.',
+          'Every benchmark follows the same life cycle (launch → climb → human line → cluster → named blind spot → successor). Learn each domain as a chain of “what did the last one miss?”.',
+          'Knowledge: picking an answer is easier than writing one (MMLU vs SimpleQA); scoring choices move the same model 5–15 points; calibration is its own axis.',
+          'Reasoning and maths: since chain-of-thought, a score belongs to the model plus its inference procedure. One number hides a compute curve, so ask which lever moved and what it cost per task.',
+          'Coding: grade outcomes, not resemblance. pass@100 assumes an oracle; products need pass@1. Harder tests (HumanEval+, SWE-bench Pro) pull scores down by tens of points.',
+          'Instruction following: winning a preference vote ≠ obeying constraints. IFEval is a cheap floor; per-category scores scramble rankings, so pick the slice that matches your requirement.',
+          'Long context: the window is capacity, not ability. Effective length is shorter than claimed, the middle is read worst, and finding a needle ≠ using the whole document.',
+          'Multimodal: a score only counts if a blind (no-image) model can’t earn it. Consistency scoring (CircularEval, Acc+) exposes guessing.',
+          'Safety: refusal rate alone rewards refusing everything. Measure over-refusal and attack success together, with the attack set and judge stated.',
+          'Agentic: the benchmark grades the result in the environment, and the score belongs to model + harness + tools + budget. Debug tool use as a chain: selection → arguments → format → execution.',
+          'Leaderboards add comparability, not measurement. Sort by your column, treat overlapping confidence intervals as ties, apply hard constraints first, and leave with 3–5 candidates.',
+          'Traps everywhere: contamination, saturation, sampling noise, harness and infra effects, judge drift, hidden compute, self-reported runs. Then decide with your own private benchmark, run on a schedule.',
         ]}
       />
 
       <h3>📚 Further reading</h3>
       <ul>
+        <li>
+          <strong>Knowledge:</strong> <a href="https://arxiv.org/abs/2009.03300" target="_blank" rel="noreferrer">MMLU</a> ·{' '}
+          <a href="https://arxiv.org/abs/2406.04127" target="_blank" rel="noreferrer">Are We Done with MMLU? (MMLU-Redux)</a> ·{' '}
+          <a href="https://arxiv.org/abs/2311.12022" target="_blank" rel="noreferrer">GPQA</a> ·{' '}
+          <a href="https://arxiv.org/abs/2411.04368" target="_blank" rel="noreferrer">SimpleQA</a> ·{' '}
+          <a href="https://huggingface.co/blog/open-llm-leaderboard-mmlu" target="_blank" rel="noreferrer">Hugging Face — what’s going on with MMLU scores?</a>
+        </li>
+        <li>
+          <strong>Reasoning:</strong> <a href="https://arxiv.org/abs/1911.01547" target="_blank" rel="noreferrer">On the Measure of Intelligence (ARC)</a> ·{' '}
+          <a href="https://arxiv.org/abs/2201.11903" target="_blank" rel="noreferrer">Chain-of-Thought Prompting</a> ·{' '}
+          <a href="https://arxiv.org/abs/1907.10641" target="_blank" rel="noreferrer">WinoGrande</a> ·{' '}
+          <a href="https://arxiv.org/abs/2210.09261" target="_blank" rel="noreferrer">BIG-Bench Hard</a> ·{' '}
+          <a href="https://arxiv.org/abs/2502.19187" target="_blank" rel="noreferrer">BIG-Bench Extra Hard</a> ·{' '}
+          <a href="https://arcprize.org/blog/announcing-arc-agi-2-and-arc-prize-2025" target="_blank" rel="noreferrer">ARC-AGI-2</a>
+        </li>
+        <li>
+          <strong>Maths:</strong> <a href="https://arxiv.org/abs/2110.14168" target="_blank" rel="noreferrer">GSM8K</a> ·{' '}
+          <a href="https://arxiv.org/abs/2103.03874" target="_blank" rel="noreferrer">MATH</a> ·{' '}
+          <a href="https://arxiv.org/abs/2305.20050" target="_blank" rel="noreferrer">Let’s Verify Step by Step</a> ·{' '}
+          <a href="https://arxiv.org/abs/2211.10435" target="_blank" rel="noreferrer">PAL</a> ·{' '}
+          <a href="https://arxiv.org/abs/2411.04872" target="_blank" rel="noreferrer">FrontierMath</a> ·{' '}
+          <a href="https://arxiv.org/abs/2505.23281" target="_blank" rel="noreferrer">MathArena</a>
+        </li>
+        <li>
+          <strong>Coding:</strong> <a href="https://arxiv.org/abs/2107.03374" target="_blank" rel="noreferrer">Codex / HumanEval</a> ·{' '}
+          <a href="https://arxiv.org/abs/2305.01210" target="_blank" rel="noreferrer">EvalPlus</a> ·{' '}
+          <a href="https://arxiv.org/abs/2403.07974" target="_blank" rel="noreferrer">LiveCodeBench</a> ·{' '}
+          <a href="https://arxiv.org/abs/2405.15793" target="_blank" rel="noreferrer">SWE-agent</a> ·{' '}
+          <a href="https://arxiv.org/abs/2502.12115" target="_blank" rel="noreferrer">SWE-Lancer</a>
+        </li>
+        <li>
+          <strong>Instruction following:</strong> <a href="https://arxiv.org/abs/2311.07911" target="_blank" rel="noreferrer">IFEval</a> ·{' '}
+          <a href="https://arxiv.org/abs/2306.05685" target="_blank" rel="noreferrer">MT-Bench & Chatbot Arena</a> ·{' '}
+          <a href="https://arxiv.org/abs/2407.03978" target="_blank" rel="noreferrer">ComplexBench</a> ·{' '}
+          <a href="https://arxiv.org/abs/2505.16944" target="_blank" rel="noreferrer">AgentIF</a> ·{' '}
+          <a href="https://arxiv.org/abs/2404.13208" target="_blank" rel="noreferrer">The Instruction Hierarchy</a>
+        </li>
+        <li>
+          <strong>Long context:</strong> <a href="https://arxiv.org/abs/2307.03172" target="_blank" rel="noreferrer">Lost in the Middle</a> ·{' '}
+          <a href="https://arxiv.org/abs/2404.06654" target="_blank" rel="noreferrer">RULER</a> ·{' '}
+          <a href="https://github.com/gkamradt/LLMTest_NeedleInAHaystack" target="_blank" rel="noreferrer">Needle in a Haystack</a> ·{' '}
+          <a href="https://arxiv.org/abs/2409.12640" target="_blank" rel="noreferrer">Michelangelo (MRCR)</a> ·{' '}
+          <a href="https://arxiv.org/abs/2502.05167" target="_blank" rel="noreferrer">NoLiMa</a> ·{' '}
+          <a href="https://arxiv.org/abs/2412.15204" target="_blank" rel="noreferrer">LongBench v2</a>
+        </li>
+        <li>
+          <strong>Multimodal:</strong> <a href="https://arxiv.org/abs/2306.13394" target="_blank" rel="noreferrer">MME</a> ·{' '}
+          <a href="https://arxiv.org/abs/2307.06281" target="_blank" rel="noreferrer">MMBench</a> ·{' '}
+          <a href="https://mmmu-benchmark.github.io/" target="_blank" rel="noreferrer">MMMU</a> ·{' '}
+          <a href="https://arxiv.org/abs/2403.20330" target="_blank" rel="noreferrer">MMStar (blind baselines)</a> ·{' '}
+          <a href="https://video-mme.github.io/" target="_blank" rel="noreferrer">Video-MME</a>
+        </li>
+        <li>
+          <strong>Safety:</strong> <a href="https://arxiv.org/abs/2308.01263" target="_blank" rel="noreferrer">XSTest</a> ·{' '}
+          <a href="https://www.harmbench.org/" target="_blank" rel="noreferrer">HarmBench</a> ·{' '}
+          <a href="https://jailbreakbench.github.io/" target="_blank" rel="noreferrer">JailbreakBench</a> ·{' '}
+          <a href="https://arxiv.org/abs/2406.18495" target="_blank" rel="noreferrer">WildGuard</a> ·{' '}
+          <a href="https://agentdojo.spylab.ai/" target="_blank" rel="noreferrer">AgentDojo</a> ·{' '}
+          <a href="https://arxiv.org/abs/2603.15714" target="_blank" rel="noreferrer">How vulnerable are AI agents to indirect prompt injections?</a>
+        </li>
+        <li>
+          <strong>Agentic history:</strong> <a href="https://arxiv.org/abs/2207.01206" target="_blank" rel="noreferrer">WebShop</a> ·{' '}
+          <a href="https://arxiv.org/abs/2210.03629" target="_blank" rel="noreferrer">ReAct</a> ·{' '}
+          <a href="https://arxiv.org/abs/2302.04761" target="_blank" rel="noreferrer">Toolformer</a> ·{' '}
+          <a href="https://arxiv.org/abs/2308.03688" target="_blank" rel="noreferrer">AgentBench</a> ·{' '}
+          <a href="https://arxiv.org/abs/2510.25726" target="_blank" rel="noreferrer">Toolathlon</a>
+        </li>
+        <li>
+          <strong>Leaderboards:</strong> <a href="https://arxiv.org/abs/2403.04132" target="_blank" rel="noreferrer">Chatbot Arena</a> ·{' '}
+          <a href="https://arxiv.org/abs/2504.20879" target="_blank" rel="noreferrer">The Leaderboard Illusion</a> ·{' '}
+          <a href="https://arxiv.org/abs/2211.09110" target="_blank" rel="noreferrer">HELM</a> ·{' '}
+          <a href="https://lmsys.org/blog/2024-08-28-style-control/" target="_blank" rel="noreferrer">Arena style control</a> ·{' '}
+          <a href="https://arxiv.org/abs/2406.19314" target="_blank" rel="noreferrer">LiveBench</a>
+        </li>
         <li>
           <a href="https://www.swebench.com/" target="_blank" rel="noreferrer">SWE-bench</a> (Jimenez et al., 2023) ·{' '}
           <a href="https://openai.com/index/introducing-swe-bench-verified/" target="_blank" rel="noreferrer">Introducing SWE-bench Verified</a> ·{' '}

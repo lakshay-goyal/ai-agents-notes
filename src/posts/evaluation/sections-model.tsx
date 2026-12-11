@@ -11,12 +11,9 @@ import {
   InfoCard,
   Pipeline,
   PostLink,
-  Quiz,
   Reveal,
   Section,
   StatRow,
-  Step,
-  Steps,
   Term,
 } from '@/kit'
 import { BoardVsCustomChart, RunConfigChart } from './charts2'
@@ -65,17 +62,20 @@ export function ModelEvalsSections() {
         a day, B is very likely the right answer, and no benchmark score will tell you that.
       </Callout>
       <h3>The eight core capabilities</h3>
-      <p>Most model evals fall into one of eight capability buckets. Know at least one benchmark for each:</p>
+      <p>
+        Most model evals fall into one of eight capability buckets (plus agentic use, which tests the model inside an environment). Know at least
+        one benchmark for each; <PostLink to="benchmarks">the benchmarks chapter</PostLink> has a deep dive per domain.
+      </p>
       <CompareTable
         columns={['Capability', 'Tests…', 'Well-known benchmarks']}
         rows={[
-          [<strong>📖 Knowledge & reasoning</strong>, 'World knowledge in the weights, multi-step reasoning', 'MMLU, MMLU-Pro, GPQA, HLE (see below)'],
+          [<strong>📖 Knowledge & reasoning</strong>, 'World knowledge in the weights, multi-step reasoning', 'MMLU-Pro, GPQA, SimpleQA, HLE, BBH, ARC-AGI'],
           [<strong>💻 Coding</strong>, 'Writing and fixing code', 'HumanEval, LiveCodeBench, SWE-bench'],
           [<strong>➗ Maths</strong>, 'Arithmetic word problems to olympiad proofs', 'GSM8K, MATH, AIME'],
           [<strong>📜 Long context</strong>, 'Finding and using facts deep in long inputs', 'Needle-in-a-haystack, RULER, LongBench'],
           [<strong>🖼️ Vision / multimodal</strong>, 'Understanding images, charts, diagrams', 'MMMU, ChartQA, MathVista'],
           [<strong>🛠️ Agentic & tool use</strong>, 'Calling tools, multi-step tasks', <>BFCL, τ-bench, Terminal-Bench (<PostLink to="benchmarks" />)</>],
-          [<strong>🛡️ Safety & alignment</strong>, 'Refusing harm, resisting jailbreaks, honesty', 'HarmBench, TruthfulQA, SimpleQA (hallucination)'],
+          [<strong>🛡️ Safety & alignment</strong>, 'Refusing harm without over-refusing, resisting jailbreaks and injections', 'XSTest, HarmBench, AgentDojo (honesty: TruthfulQA, SimpleQA)'],
           [<strong>📏 Instruction following</strong>, 'Obeying precise, checkable instructions', 'IFEval (“answer in under 100 words, no commas”)'],
         ]}
       />
@@ -154,85 +154,38 @@ export function ModelEvalsSections() {
 
       {/* ------------------------------------------------------------------ */}
       <Section id="knowledge-benchmarks" emoji="📖">
-        Knowledge benchmarks: the MMLU family tree
+        Every benchmark has a life cycle
       </Section>
       <p>
-        The knowledge capability is the world knowledge stored in a model’s weights. Its benchmarks tell a neat story: one “mother” benchmark,
-        then branches that each fix one of its weaknesses.
+        Each capability has its own benchmark family, and they all tell the same story. Knowledge is the classic example: MMLU (2020) became
+        the standard, saturated near the ceiling set by its own label errors, and grew branches that each fix one weakness: TruthfulQA and
+        SimpleQA for reliability, AGIEval for real human exams, GPQA for expert depth, MMLU-Pro as a repair, and HLE for breadth and depth
+        together.
       </p>
-      <CompareTable
-        columns={['Benchmark', 'Year', 'What it is', 'Why it exists']}
-        rows={[
-          [<strong>{a('https://arxiv.org/abs/2009.03300', 'MMLU')}</strong>, '2020', '~14K four-option multiple-choice questions across 57 subjects', 'The root: breadth of knowledge. Saturated (~90%) by 2024.'],
-          [<strong>{a('https://arxiv.org/abs/2109.07958', 'TruthfulQA')}</strong>, '2021', '817 questions where humans often believe a myth', 'Reliability branch. Bigger models were often LESS truthful: capability ≠ alignment.'],
-          [<strong>{a('https://arxiv.org/abs/2304.06364', 'AGIEval')}</strong>, '2023', 'Real human exams: SAT, LSAT, Gaokao, law and civil-service tests', 'Reuse-exams branch: compare to a real human baseline. Passing exams ≠ human-level.'],
-          [<strong>{a('https://arxiv.org/abs/2311.12022', 'GPQA')}</strong>, '2023', '448 “Google-proof” PhD-level science questions (Diamond subset: 198)', 'Depth branch. Experts ~65%; skilled non-experts with web access ~34%. Only 198 items, so small gaps are noise.'],
-          [<strong>{a('https://arxiv.org/abs/2406.01574', 'MMLU-Pro')}</strong>, '2024', '~12K harder, reasoning-heavy questions, 10 options, 14 categories', 'Repair branch: fixes MMLU’s noise and guessability. CoT helps a lot here.'],
-          [<strong>{a('https://openai.com/index/introducing-simpleqa/', 'SimpleQA')}</strong>, '2024', '~4.3K short factual questions, no options, closed-book', 'Hallucination: graded correct / incorrect / not attempted, so “I don’t know” is better than a wrong guess. A calibration test.'],
-          [<strong>{a('https://arxiv.org/abs/2501.14249', 'HLE')}</strong>, '2025', 'Humanity’s Last Exam: ~2,500 expert questions across dozens of subjects, some multimodal', 'Breadth × depth, with a private held-out set against contamination and calibration error reported.'],
-        ]}
-        caption="Check current top scores on a third-party board rather than trusting numbers in any notes, including these."
-      />
       <Callout type="research" title="The recurring pattern">
         Every public benchmark follows the same life cycle: it’s hard → models improve → questions leak into training data → scores saturate → a
         harder, cleaner successor appears. And within any benchmark, scoring choices change the number. Always read the config and the date.
+        The domain-by-domain deep dives (knowledge, reasoning, maths, coding, instruction following, long context, multimodal, safety and
+        agentic) are in <PostLink to="benchmarks">the benchmarks chapter</PostLink>.
       </Callout>
 
       {/* ------------------------------------------------------------------ */}
       <Section id="leaderboards" emoji="🏅">
-        Leaderboards: how to read them without being fooled
+        Leaderboards: the shortlist step
       </Section>
       <p>
-        If a benchmark is the exam, a <strong>leaderboard</strong> is the public results board: the same exam, the same config, many models, so
-        you can compare them. It adds <em>comparability</em>, not new measurement, so every flaw of the underlying benchmark flows straight
-        through.
+        If a benchmark is the exam, a <strong>leaderboard</strong> is the public results board: the same exam, the same config, many models. It
+        adds <em>comparability</em>, not new measurement, so every flaw of the underlying benchmark flows straight through. Four families exist
+        (benchmark-specific, multi-benchmark composites like {a('https://artificialanalysis.ai/', 'Artificial Analysis')}, human-preference
+        arenas like {a('https://lmarena.ai/', 'LMArena')}, and application-specific boards like BFCL or MTEB), and each answers a different
+        question.
       </p>
-      <p>
-        They exist for cross-lab comparison, independent trust, selection guidance, spotting saturation, and discovering new or cheaper models.
-        AI engineers use them to shortlist; labs to time releases; researchers to find open problems; policy and safety bodies to watch the
-        frontier.
-      </p>
-      <h3>The four types</h3>
-      <CompareTable
-        columns={['Type', 'Based on', 'Examples', 'Verdict']}
-        rows={[
-          [<strong>Benchmark-specific</strong>, 'One benchmark', 'HLE, SWE-bench boards', 'Narrow; least useful on its own'],
-          [<strong>Multi-benchmark composite</strong>, 'Many benchmarks, plus cost, speed, context window', <>{a('https://artificialanalysis.ai/', 'Artificial Analysis')}, {a('https://livebench.ai/', 'LiveBench')}</>, 'Most useful for shortlisting: they add what benchmarks never measure'],
-          [<strong>Human preference</strong>, 'Millions of pairwise “which answer is better?” votes', a('https://lmarena.ai/', 'LMArena'), 'Captures “feels better”, but rewards style (length, formatting)'],
-          [<strong>Application-specific</strong>, 'One domain, many tasks', <>{a('https://gorilla.cs.berkeley.edu/leaderboard.html', 'BFCL')} (tool calling), {a('https://huggingface.co/spaces/mteb/leaderboard', 'MTEB')} (embeddings)</>, 'Deepest in one domain: great when it matches your task'],
-        ]}
-      />
-      <h3>Why you can’t trust one blindly</h3>
-      <ul>
-        <li>
-          <strong>
-            <Term tip="'When a measure becomes a target, it ceases to be a good measure.' Models optimised for a leaderboard get better at the leaderboard, not necessarily at the capability.">
-              Goodhart’s law
-            </Term>
-          </strong>
-          : once a board is the target, models get optimised for the board. The{' '}
-          {a('https://arxiv.org/abs/2504.20879', 'Leaderboard Illusion')} paper (2025) showed how private testing of many variants can inflate
-          arena rankings.
-        </li>
-        <li><strong>Small gaps are noise.</strong> 84.3 vs 84.1 is a tie, whatever the rank numbers say. Look at confidence intervals where the board shows them.</li>
-        <li><strong>Scores go stale and incomplete</strong>: old model versions, missing models, self-reported entries, contaminated sets.</li>
-        <li><strong>Preference ≠ correctness</strong>: voters favour longer, nicely formatted answers. Use style-controlled rankings when offered.</li>
-      </ul>
-      <Steps>
-        <Step title="Pick the right type">A composite board for a general shortlist; an application-specific board if one matches your task.</Step>
-        <Step title="Check date, evaluator and version">Third-party run? Which model snapshot? Which reasoning effort?</Step>
-        <Step title="Read the columns you care about">Quality next to price, output speed, latency and context window.</Step>
-        <Step title="Treat close scores as ties">Group models into tiers, not ranks.</Step>
-        <Step title="Shortlist 3–5, then run your own eval">A leaderboard is a filtering tool, not a decision tool.</Step>
-      </Steps>
-      <Quiz
-        question="Model X is #2 on a composite leaderboard, Model Y is #6. Your custom eval on 60 real tasks puts Y ahead of X by 9 points. What do you do?"
-        options={[
-          { text: 'Trust the leaderboard; it covers far more tasks', why: 'It covers more tasks, but not YOUR task. Leaderboards shortlist; your eval decides.' },
-          { text: 'Go with Y, after checking the 9-point gap is outside your eval’s noise and comparing cost and latency', correct: true, why: 'Right. Your own eval on your own data is the decision-maker. Just make sure the gap is real (60 tasks is a small set) and the ops numbers fit.' },
-          { text: 'Average the two rankings', why: 'That mixes a general signal with a specific one and hides the information you actually need.' },
-        ]}
-      />
+      <Callout type="pro" title="The rule of thumb">
+        Treat close scores as ties, sort by the column that matches your job rather than “Overall”, apply your hard constraints (price, latency,
+        deployment, context) first, and leave with a shortlist of 3–5 models, not a winner. The full guide (how arenas compute ratings, style
+        control, composite weights, the seven traps and a worked case study) lives in{' '}
+        <PostLink to="benchmarks">the benchmarks chapter</PostLink>.
+      </Callout>
 
       {/* ------------------------------------------------------------------ */}
       <Section id="model-selection" emoji="🛒">
