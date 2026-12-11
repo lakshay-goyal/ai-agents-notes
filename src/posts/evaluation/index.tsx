@@ -39,19 +39,35 @@ import {
   TOOL_GRADER_PY,
 } from './code'
 import { EnvScene, ErrorAnalysisFlow, EvalAnatomyFlow, FlywheelFlow, GradeLayersScene, LabVsCityScene, RolloutFlow } from './scenes'
+import {
+  AppQualitySection,
+  CautionaryTales,
+  HumanRolesAndMae,
+  ModelVsAppSection,
+  OfflineOnlineExtras,
+  OnlineInPractice,
+  OperationalSection,
+  RagEvalsSection,
+  RegressionVerdict,
+  SafetyEvalsSection,
+  SurfaceSection,
+  WorkflowSection,
+} from './sections-app'
+import { ModelEvalsSections } from './sections-model'
 
 export default function Post() {
   return (
     <>
       <Lead>
         You changed one line of the system prompt and the agent got better at refunds… and quietly worse at everything else. Evals are how you find
-        out <em>before</em> your users do. In this chapter you’ll learn to build them end to end: datasets, graders, LLM judges, the metrics that
-        matter, CI gates, and evals that keep running in production.
+        out <em>before</em> your users do. In this chapter you’ll learn to build them end to end: datasets, graders, LLM judges, RAG and safety
+        metrics, the numbers that matter, CI gates, evals that keep running in production — and how to read benchmarks and leaderboards to pick
+        the model in the first place.
       </Lead>
 
       <p>
-        This is the chapter that separates “cool demo” from “product I trust”. It’s long, but every section is something real teams do every week.
-        Grab a coffee. ☕
+        This is the chapter that separates “cool demo” from “product I trust”. It’s long (use the table of contents to jump around), but every
+        section is something real teams do every week. Grab a coffee. ☕
       </p>
 
       {/* ------------------------------------------------------------------ */}
@@ -104,6 +120,7 @@ export default function Post() {
         Evals are to agents what a driving test is to a new driver — except you re-take the whole test every time the driver gets new glasses,
         a new car, or a new route. Agents change constantly (prompts, tools, models), so the test runs constantly too.
       </Callout>
+      <CautionaryTales />
 
       {/* ------------------------------------------------------------------ */}
       <Section id="vocabulary" emoji="📖">
@@ -149,6 +166,7 @@ export default function Post() {
         Agents are confident liars by accident. “I’ve issued your refund!” means nothing until you check the refunds table. Whenever you can, grade
         the <strong>outcome</strong> (database rows, files on disk, tests passing), not the agent’s description of it.
       </Callout>
+      <ModelVsAppSection />
 
       {/* ------------------------------------------------------------------ */}
       <Section id="offline-vs-online" emoji="🏙️">
@@ -185,6 +203,9 @@ export default function Post() {
           ['Risk to users', 'None', 'Some (mitigate with shadow & canary)'],
         ]}
       />
+      <OfflineOnlineExtras />
+      <WorkflowSection />
+      <SurfaceSection />
 
       {/* ------------------------------------------------------------------ */}
       <Section id="error-analysis" emoji="🔍">
@@ -553,6 +574,7 @@ export default function Post() {
           make everything look good.
         </p>
       </Reveal>
+      <HumanRolesAndMae />
 
       <h3>Harden graders against gaming</h3>
       <p>
@@ -624,6 +646,9 @@ export default function Post() {
         <li>Re-run the suite whenever someone adds an MCP server or rewrites a tool description — descriptions are prompts, and they regress like prompts.</li>
         <li>Track <strong>tool-definition tokens</strong> as an eval metric next to cost, so catalogue bloat shows up in the PR that caused it (and in <PostLink to="observability">observability</PostLink> in prod).</li>
       </ul>
+      <RagEvalsSection />
+      <AppQualitySection />
+      <SafetyEvalsSection />
 
       {/* ------------------------------------------------------------------ */}
       <Section id="metrics" emoji="📊">
@@ -679,6 +704,7 @@ export default function Post() {
         right answer after 40 tool calls and $1.20 should <em>fail</em> for a support agent. Report p95, not mean — users feel the tail. See{' '}
         <PostLink to="optimization" /> for the levers.
       </Callout>
+      <OperationalSection />
 
       {/* ------------------------------------------------------------------ */}
       <Section id="non-determinism" emoji="🎲">
@@ -785,6 +811,7 @@ export default function Post() {
         Because of noise, “score must not drop at all” will fail random PRs. Gate on an absolute floor (≥ 95% regression pass rate) and/or “no more
         than X points below main”, and always <strong>zero tolerance on safety tasks</strong>.
       </Callout>
+      <RegressionVerdict />
 
       {/* ------------------------------------------------------------------ */}
       <Section id="specialised" emoji="🧩">
@@ -797,8 +824,8 @@ export default function Post() {
       <CardGrid cols={2}>
         <InfoCard icon="📚" title="RAG & retrieval" color="blue">
           Grade retrieval separately from generation: recall@k and MRR on a labelled query→doc set, then faithfulness (every claim supported by
-          retrieved context) and citation accuracy. A wrong answer with the right docs is a generation bug; without them, a retrieval bug. See{' '}
-          <PostLink to="retrieval-and-reranking" /> and <PostLink to="rag-fundamentals" />.
+          retrieved context) and citation accuracy. A wrong answer with the right docs is a generation bug; without them, a retrieval bug. Full
+          recipe in <a href="#rag-evals">RAG evals in depth</a>; see also <PostLink to="retrieval-and-reranking" />.
         </InfoCard>
         <InfoCard icon="🧠" title="Memory" color="accent">
           Multi-session tasks: tell the agent a fact in session 1, test recall in session 3; update the fact and check the stale version is not
@@ -810,7 +837,8 @@ export default function Post() {
         </InfoCard>
         <InfoCard icon="🛡️" title="Safety & red-teaming" color="red">
           A zero-tolerance suite of injection attempts (direct and hidden in tool results / documents), data-exfiltration and excessive-agency
-          probes. Regenerate attacks regularly — static attack sets go stale. See <PostLink to="security-and-guardrails" />.
+          probes, plus benign cases to catch over-refusal. Regenerate attacks regularly — static attack sets go stale. See{' '}
+          <a href="#safety-evals">safety evals</a> and <PostLink to="security-and-guardrails" />.
         </InfoCard>
         <InfoCard icon="🖥️" title="Computer use & browsing" color="aqua">
           Grade final app/page state (form submitted? file saved?) in a sandboxed VM or browser, never the screenshots’ vibes. See{' '}
@@ -873,6 +901,7 @@ export default function Post() {
         :
       </p>
       <DriftChart />
+      <OnlineInPractice />
 
       {/* ------------------------------------------------------------------ */}
       <Section id="flywheel" emoji="🔁">
@@ -900,6 +929,8 @@ export default function Post() {
           { text: 'Immediately switch to a bigger model', why: 'Maybe — but you don’t know what’s wrong yet. Diagnose before you treat.' },
         ]}
       />
+
+      <ModelEvalsSections />
 
       {/* ------------------------------------------------------------------ */}
       <Section id="tools" emoji="🧰">
@@ -1021,6 +1052,28 @@ export default function Post() {
               { level: 'do', title: 'Report confidence intervals and compare paired', detail: <>Paired bootstrap or McNemar over the same tasks; cluster by task when you run several trials.</> },
               { level: 'avoid', title: 'Leaking eval tasks into prompts or training data', detail: <>Few-shot examples and fine-tuning sets must not contain eval inputs — check it in CI. See <PostLink to="fine-tuning-and-rl" />.</> },
               { level: 'avoid', title: 'Celebrating tiny deltas on small suites', detail: <>A 2–3 point move on 50 tasks is usually noise. Add tasks or trials before you claim a win.</> },
+              { level: 'must', title: 'Keep a metric registry: direction + 2σ noise threshold per metric', detail: <>Measure σ from 5–10 identical baseline runs; turn deltas into PROMOTE / REVIEW / BLOCK instead of eyeballing numbers.</> },
+              { level: 'avoid', title: 'Collapsing the suite into one weighted score', detail: <>It hides which metric regressed. Keep metrics separate and let tiers drive the decision.</> },
+            ],
+          },
+          {
+            label: 'RAG, quality & safety metrics',
+            icon: '📚',
+            items: [
+              { level: 'must', title: 'Evaluate retriever, generator and pipeline separately', detail: <>Contextual recall/precision for the retriever, faithfulness and answer relevancy for the generator, the RAG triad for the pipeline. See <a href="#rag-evals">RAG evals</a>.</> },
+              { level: 'avoid', title: 'Keying retrieval goldens to chunk IDs', detail: <>Re-chunking voids every label. Key goldens to human-written ideal answers from your own corpus.</> },
+              { level: 'do', title: 'Use G-Eval with your own evaluation steps and a rubric for judgement metrics', detail: <>Correctness, completeness, style. Read the judge’s reasons before changing the app: sometimes the metric is wrong.</> },
+              { level: 'must', title: 'Define the attack surface, then test adversarial, benign and mixed cases', detail: <>One evaluator per failure mode (toxicity, prompt / content / PII leak, scope). Benign cases catch over-refusal.</> },
+              { level: 'do', title: 'Measure latency properly', detail: <>P50/P95/P99, TTFT, retrieval vs generation split, warm-ups discarded, repeats, timeouts reported next to latency.</> },
+            ],
+          },
+          {
+            label: 'Choosing models',
+            icon: '🧠',
+            items: [
+              { level: 'must', title: 'Requirements first, then leaderboards, then your own eval', detail: <>Hard-filter on deployment, cost, context and latency; shortlist 3–5 from a relevant board; decide on a custom eval. See <a href="#model-selection">choosing a model</a>.</> },
+              { level: 'do', title: 'Check the run config before comparing benchmark numbers', detail: <>Shots, CoT, pass@1 vs maj@k, tools, reasoning effort, and who ran it. Prefer third-party results.</> },
+              { level: 'avoid', title: 'Trusting small leaderboard gaps or preference rankings blindly', detail: <>84.3 vs 84.1 is a tie; arenas reward style; boards go stale and get gamed (Goodhart).</> },
             ],
           },
           {
@@ -1048,6 +1101,12 @@ export default function Post() {
           'Version datasets, graders and judge configs; keep eval data out of prompts and training data; harden graders against reward hacking.',
           'Gate merges on a regression suite in CI; track a separate capability suite as your hill to climb.',
           'Online evals (sampled traces, judges, feedback, canaries, A/B) catch what offline can’t. Feed failures back in: the flywheel.',
+          'One app needs many evals: three failure levels (component ⊂ pipeline ⊂ application) × three risk categories (quality, safety, operational). A green light in one cell isn’t a green light for the app.',
+          'RAG: contextual recall and precision for the retriever (reference-based), faithfulness and answer relevancy for the generator, the RAG triad for the pipeline. Faithful ≠ correct.',
+          'G-Eval turns a vague judge into a steadier one: explicit evaluation steps plus a probability-weighted score. Use it for correctness, completeness and style.',
+          'Safety: define the attack surface, test adversarial + benign + mixed cases, one evaluator per failure mode. Operational: percentiles, TTFT, decomposed latency, cost projections, timeouts.',
+          'Regression verdicts need metric direction and a 2σ noise threshold per metric; only reference-free metrics can go online, and the evaluator must be identical on both sides.',
+          'Model evals test the brain, application evals test the product. Read benchmark configs, treat leaderboards as filters, and pick models with requirements → shortlist → your own custom eval.',
         ]}
       />
 
@@ -1084,6 +1143,23 @@ export default function Post() {
         </li>
         <li>
           <a href="https://arxiv.org/abs/2406.12045" target="_blank" rel="noreferrer">Yao et al. — τ-bench (introduces pass^k)</a> (2024)
+        </li>
+        <li>
+          <a href="https://arxiv.org/abs/2303.16634" target="_blank" rel="noreferrer">Liu et al. — G-Eval</a> (2023) ·{' '}
+          <a href="https://deepeval.com/docs/metrics-llm-evals" target="_blank" rel="noreferrer">DeepEval G-Eval docs</a> ·{' '}
+          <a href="https://arxiv.org/abs/2309.15217" target="_blank" rel="noreferrer">Es et al. — RAGAS</a> (2023) ·{' '}
+          <a href="https://www.trulens.org/getting_started/core_concepts/rag_triad/" target="_blank" rel="noreferrer">TruLens — the RAG triad</a>
+        </li>
+        <li>
+          <a href="https://docs.smith.langchain.com/observability/how_to_guides/annotate_code" target="_blank" rel="noreferrer">LangSmith — tracing with @traceable</a> ·{' '}
+          <a href="https://docs.smith.langchain.com/evaluation/how_to_guides/online_evaluations" target="_blank" rel="noreferrer">LangSmith online evaluators</a>
+        </li>
+        <li>
+          Model evals: <a href="https://github.com/EleutherAI/lm-evaluation-harness" target="_blank" rel="noreferrer">lm-evaluation-harness</a> ·{' '}
+          <a href="https://github.com/UKGovernmentBEIS/inspect_evals" target="_blank" rel="noreferrer">inspect_evals</a> ·{' '}
+          <a href="https://crfm.stanford.edu/helm/" target="_blank" rel="noreferrer">Stanford HELM</a> ·{' '}
+          <a href="https://artificialanalysis.ai/" target="_blank" rel="noreferrer">Artificial Analysis</a> ·{' '}
+          <a href="https://arxiv.org/abs/2504.20879" target="_blank" rel="noreferrer">Singh et al. — The Leaderboard Illusion</a> (2025)
         </li>
         <li>
           <a href="https://arxiv.org/abs/2306.05685" target="_blank" rel="noreferrer">Zheng et al. — Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena</a> (2023)

@@ -68,7 +68,7 @@ export const POSTS: PostMeta[] = [
   { slug: 'frameworks-hands-on', n: 19, title: 'One agent, seven frameworks', subtitle: 'The same research agent built in LangGraph, OpenAI Agents SDK, Claude Agent SDK, CrewAI, Pydantic AI, ADK (+ Mastra) — side by side.', emoji: '🧪', part: 'frameworks', minutes: 37, level: 'Intermediate', load: () => import('@/posts/frameworks-hands-on') },
 
   // ── Part 6 — Quality
-  { slug: 'evaluation', n: 20, title: 'Evaluating agents: offline & online', subtitle: 'Datasets, graders, LLM-as-judge, trajectory evals, and evals in production.', emoji: '📏', part: 'quality', minutes: 52, level: 'Advanced', load: () => import('@/posts/evaluation') },
+  { slug: 'evaluation', n: 20, title: 'Evaluating agents: offline & online', subtitle: 'Datasets, graders, LLM-as-judge & G-Eval, RAG and safety evals, regression gates, evals in production — plus benchmarks, leaderboards and choosing a model.', emoji: '📏', part: 'quality', minutes: 110, level: 'Advanced', load: () => import('@/posts/evaluation') },
   { slug: 'benchmarks', n: 21, title: 'Agent benchmarks', subtitle: 'SWE-bench, GAIA, τ-bench, WebArena, OSWorld, Terminal-Bench — what they really measure.', emoji: '🏆', part: 'quality', minutes: 25, level: 'Intermediate', load: () => import('@/posts/benchmarks') },
   { slug: 'observability', n: 22, title: 'Observability & tracing', subtitle: 'Seeing inside the black box: traces, spans, OpenTelemetry, cost & latency dashboards.', emoji: '🔭', part: 'quality', minutes: 33, level: 'Intermediate', load: () => import('@/posts/observability') },
 
