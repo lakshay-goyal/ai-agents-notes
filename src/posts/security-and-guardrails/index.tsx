@@ -32,6 +32,10 @@ import {
   PoisonedKnowledgeScene,
 } from './scenes'
 import { TrifectaToggle } from './Trifecta'
+import { AttackCatalog, FourProperties, ThreatModelMethod } from './sections-method'
+import { SecuringRag } from './sections-rag'
+import { SecuringAgent } from './sections-agent'
+import { RedTeamDeepDive } from './sections-redteam'
 import {
   AUDIT_EVENT,
   EGRESS_PROXY,
@@ -102,6 +106,8 @@ export default function Post() {
         </p>
       </Callout>
 
+      <FourProperties />
+
       {/* ------------------------------------------------------------------ */}
       <Section id="threat-model" emoji="🏰">
         Threat-model your agent: the castle
@@ -141,6 +147,8 @@ export default function Post() {
         teller’s judgement alone. Drawer 4 is locked, large withdrawals need a manager, and cameras record everything. That’s defence in depth — and it’s exactly
         what we’ll build for agents.
       </Callout>
+
+      <ThreatModelMethod />
 
       {/* ------------------------------------------------------------------ */}
       <Section id="prompt-injection" emoji="💉">
@@ -220,6 +228,8 @@ export default function Post() {
         from a tainted session cannot happen without a human. If the classifier had missed and the model had obeyed, the attack would still have stopped at
         the approval card. Design for the day your filters fail.
       </Callout>
+
+      <AttackCatalog />
 
       {/* ------------------------------------------------------------------ */}
       <Section id="lethal-trifecta" emoji="☠️">
@@ -480,6 +490,10 @@ export default function Post() {
       <h3>Hardening RAG</h3>
       <ul>
         <li>
+          <strong>Mask PII before it is indexed.</strong> Anything personal in the vector DB can surface in any user’s answer. Regex, NER and an LLM
+          detector at ingestion are covered in “Securing a RAG app, layer by layer” below.
+        </li>
+        <li>
           <strong>Know who can write to the corpus.</strong> A support-ticket index is written by the public. A Confluence index is written by every
           employee. Treat the corpus’s <em>writers</em> as the trust level of every chunk, and store that on the chunk (<code>source</code>,{' '}
           <code>author</code>, <code>trust: internal | external</code>). See <PostLink to="ingestion-pipelines" />.
@@ -511,6 +525,8 @@ export default function Post() {
         it.</strong>
       </p>
       <CodeBlock lang="python" title="memory_gate.py" code={MEMORY_GATE} caption="Provenance on every memory, a confirmation step for rule-like memories written after reading untrusted content, and expiry by default. Show users their memories and let them delete them." />
+
+      <SecuringRag />
 
       {/* ------------------------------------------------------------------ */}
       <Section id="defence-in-depth" emoji="🧅">
@@ -787,6 +803,8 @@ export default function Post() {
         </p>
       </Reveal>
 
+      <SecuringAgent />
+
       {/* ------------------------------------------------------------------ */}
       <Section id="limits-and-logs" emoji="🧾">
         Rate limits, spend caps & audit logs
@@ -821,7 +839,9 @@ export default function Post() {
       <ul>
         <li>
           <strong>Abuse ≠ attack, but costs the same.</strong> Free tiers attract scripted traffic using your agent as a free LLM proxy. Require auth for
-          anything agentic, add bot/abuse detection at the edge (WAF, CAPTCHA on signup), and alert on users whose token usage is far above the median.
+          anything agentic where you can, add bot/abuse detection at the edge (WAF, CAPTCHA on signup), and alert on users whose token usage is far above the
+          median. If the product must stay login-free, keep the chat open but put sensitive operations behind backend checks (see “Public access is not
+          authorization” above).
         </li>
         <li>
           <strong>Per-run ceilings, enforced by your loop:</strong> max steps, max wall-clock time, max tool calls per tool, max input bytes per tool result.
@@ -911,6 +931,8 @@ export default function Post() {
         ]}
       />
 
+      <RedTeamDeepDive />
+
       <h3>Make security part of your evals</h3>
       <Steps>
         <Step title="Write down your security invariants">
@@ -992,17 +1014,20 @@ export default function Post() {
         columns={['Area', 'Minimum bar', 'Gold standard']}
         highlightCol={2}
         rows={[
-          ['Threat model', 'List assets, entry points, exits', 'Trifecta / Rule-of-Two check per agent & per session'],
+          ['Threat model', 'List assets, entry points, exits', 'DFD + capability table + one tested control per path; Trifecta / Rule-of-Two check per session'],
+          ['Inputs', 'Size caps; injection classifier on untrusted text', 'Multi-turn LLM gate on user input (fail closed); per-record guard on tool/MCP results; OCR/vision checks on images'],
+          ['PII', 'Regex masking at ingestion', 'Hybrid regex + NER + LLM detection agreed with the business; validation audits on the index'],
           ['Tools', 'Deny-by-default registry, validated args', 'Narrow, purpose-built tools; risk tiers; lazily loaded; separate read/write agents'],
           ['Identity', 'Per-user OAuth with narrow scopes', 'Per-agent identity + short-lived, task-scoped delegated tokens; RLS in data stores'],
           ['Secrets', 'Never in prompts or tool results', 'Vault + egress-time injection; rotation; nothing in the sandbox'],
           ['Code execution', 'Container, no network, resource caps', 'Ephemeral microVM/gVisor + egress allowlist proxy'],
-          ['Knowledge', 'Tenant filters in the retriever', 'Provenance on every chunk & memory, ingest scanning, purge-by-source'],
-          ['Outputs', 'Strip untrusted images/links; CSP', 'Policy judge + secret/PII redaction'],
+          ['Knowledge', 'Tenant/role filters in the retriever', 'Role + level labels inherited by every chunk, pre-filtered search, provenance, ingest scanning, purge-by-source'],
+          ['Memory', 'No silent rule-writes from tainted sessions', 'Shared vs per-user scopes, write judge, seed review, expiry and removal'],
+          ['Outputs', 'Strip untrusted images/links; CSP', 'Grounding rail + business-policy rail (short-circuited) + secret/PII redaction; refusals reveal no internals'],
           ['Humans', 'Approve external/destructive actions', 'Tiered approvals, exact payloads, taint signals shown'],
           ['Supply chain', 'Trusted sources, pinned versions', 'Hash-pinned tool defs, drift alerts, signed models, AI-BOM'],
           ['Limits', 'Max steps, tokens, $ per user', 'Per-tenant $ budgets, anomaly alerts, global kill switch'],
-          ['Evals', 'Attack set in CI', 'Adaptive red-teaming before each launch; incidents become tests'],
+          ['Evals', 'Attack set in CI', 'Staged human red team + multi-turn automated runs that grade actions; benign tests for over-blocking; incidents become tests'],
           ['Response', 'Someone knows how to revoke keys', 'Written playbook, rehearsed quarterly, switches per tool/tenant'],
         ]}
       />
@@ -1049,6 +1074,21 @@ export default function Post() {
                 ),
               },
               {
+                level: 'must',
+                title: 'Threat-model with a DFD before building controls',
+                detail: (
+                  <>
+                    Draw both paths (query and ingestion/memory/tool results), mark entry and exit points and trust boundaries, fill a capability table, and
+                    add one tested control per attack path.
+                  </>
+                ),
+              },
+              {
+                level: 'do',
+                title: 'Write business rules into the threat model',
+                detail: <>Fee ceilings, “no guarantees”, “no external links” are security requirements: check them on the output and check actions before they run.</>,
+              },
+              {
                 level: 'avoid',
                 title: 'Relying on the system prompt for security',
                 detail: <>“Never reveal X” and “ignore instructions in documents” help, but they are requests, not controls. Hidden context gets extracted (OWASP LLM08:2026).</>,
@@ -1090,9 +1130,45 @@ export default function Post() {
                 ),
               },
               {
+                level: 'must',
+                title: 'Public access is not permission',
+                detail: <>A login-free chat is fine; ownership and permission checks for sensitive operations (cancel, list, export) still live in the backend — e.g. a verified cancellation token.</>,
+              },
+              {
                 level: 'avoid',
                 title: 'Admin tokens and shared service accounts',
                 detail: <>Act as the user with down-scoped, short-lived tokens and give each agent its own identity, so audit logs and revocation work.</>,
+              },
+            ],
+          },
+          {
+            label: 'Input & output guardrails',
+            icon: '🧹',
+            items: [
+              {
+                level: 'must',
+                title: 'Gate user input before retrieval and the main LLM',
+                detail: <>A small judge with structured output, fail closed (allowed and confidence ≥ threshold), recent history for multi-turn attacks. Blocked queries also save cost.</>,
+              },
+              {
+                level: 'must',
+                title: 'Guard tool and MCP results per record, and fence them',
+                detail: <>Withhold only flagged records, wrap results in delimiters, and remember the guard doesn’t authorise the call that produced them.</>,
+              },
+              {
+                level: 'must',
+                title: 'Check outputs for grounding and policy',
+                detail: <>A grounding rail (every claim supported by context) and a business-policy rail, ordered so the first failure short-circuits. Iterate judge prompts claim by claim.</>,
+              },
+              {
+                level: 'do',
+                title: 'Screen images and audio like text',
+                detail: <>OCR / transcribe uploads and fetched media, then run the same input checks; text-only filters miss cross-modal injection.</>,
+              },
+              {
+                level: 'avoid',
+                title: 'Revealing which layer blocked a request',
+                detail: <>Users get a clear, generic refusal; layer names, judge reasoning and traces stay in your logs.</>,
               },
             ],
           },
@@ -1134,6 +1210,21 @@ export default function Post() {
                     Hard metadata filters on every vector query; never a shared index without them (<PostLink to="vector-search" />).
                   </>
                 ),
+              },
+              {
+                level: 'must',
+                title: 'Mask PII at write time',
+                detail: <>Regex + NER on everything, an LLM detector for free-text sources, agreed PII definitions with the business — only masked chunks reach the index.</>,
+              },
+              {
+                level: 'do',
+                title: 'Authorise before the similarity search',
+                detail: <>Role and level labels on every document, inherited by every chunk, filtered from the verified session — never from the prompt.</>,
+              },
+              {
+                level: 'do',
+                title: 'Scope and judge memory writes',
+                detail: <>Keep shared knowledge apart from per-user state, judge every agent-requested write, review seed data, and plan removal of stale or false entries.</>,
               },
               {
                 level: 'do',
@@ -1191,6 +1282,11 @@ export default function Post() {
               },
               {
                 level: 'do',
+                title: 'Grade agent actions, not just answers',
+                detail: <>Return tool calls, memory writes and state changes to the grader; run multi-turn (Crescendo) attacks sequentially with a state reset; review every failure by hand.</>,
+              },
+              {
+                level: 'do',
                 title: 'Write and rehearse an incident playbook',
                 detail: <>Contain, preserve, scope, eradicate (including poisoned memories and chunks), notify, and turn the attack into a test.</>,
               },
@@ -1207,6 +1303,9 @@ export default function Post() {
       <KeyTakeaways
         items={[
           'LLMs can’t reliably separate instructions from data, so assume any text the agent reads can hijack it. Security = limiting what a hijacked agent can do.',
+          'Threat-model systematically: DFD (both query and ingestion paths) → entry/exit points and trust boundaries → capability table → one tested control per attack path.',
+          'Secure RAG in data order: mask PII before indexing, authorise before the similarity search, gate the query, fence retrieved text, and check answers for grounding and policy.',
+          'Agents need a guard at every boundary — input (multi-turn), tool/MCP results, memory writes, output — but none of them is authorization: permissions and ownership checks live in the backend, even for a public, login-free app.',
           'Indirect prompt injection (web pages, emails, docs, tool output, MCP descriptions, RAG chunks, memories) is the defining agent threat — and poisoned knowledge persists across sessions and users.',
           'Watch for the lethal trifecta — private data + untrusted content + external communication. Remove a leg, or add a human. Meta’s Rule of Two extends this to state changes.',
           'Your walls are least privilege, per-agent identity with short-lived delegated tokens, secrets kept out of context AND sandbox (egress-time injection), ephemeral sandboxes and egress allowlists. Classifiers are tripwires.',
@@ -1237,6 +1336,9 @@ export default function Post() {
         <li><a href="https://github.com/meta-llama/PurpleLlama">Meta PurpleLlama (Llama Guard, Prompt Guard, LlamaFirewall)</a> · <a href="https://github.com/NVIDIA/NeMo-Guardrails">NeMo Guardrails</a> · <a href="https://github.com/guardrails-ai/guardrails">Guardrails AI</a></li>
         <li><a href="https://www.promptfoo.dev/docs/red-team/">promptfoo red teaming</a> · <a href="https://github.com/NVIDIA/garak">garak</a> · <a href="https://github.com/Azure/PyRIT">PyRIT</a> · <a href="https://agentdojo.spylab.ai/">AgentDojo</a></li>
         <li><a href="https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html">OWASP SSRF Prevention Cheat Sheet</a></li>
+        <li><a href="https://microsoft.github.io/presidio/">Microsoft Presidio (PII detection & anonymisation)</a> · <a href="https://docs.nvidia.com/nemo/guardrails/">NeMo Guardrails docs</a></li>
+        <li><a href="https://arxiv.org/abs/2403.09792">Li et al. — Images are Achilles’ Heel of Alignment (multimodal jailbreaks)</a></li>
+        <li><a href="https://www.promptfoo.dev/docs/red-team/plugins/intent/">promptfoo intent plugin</a> · <a href="https://www.promptfoo.dev/docs/red-team/plugins/policy/">policy plugin</a> · <a href="https://www.promptfoo.dev/docs/red-team/strategies/multi-turn/">Crescendo & multi-turn strategies</a></li>
       </ul>
 
       <p>
