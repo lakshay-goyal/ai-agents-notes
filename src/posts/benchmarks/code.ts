@@ -81,3 +81,33 @@ results:
 excluded_tasks: []             # list + justify anything you dropped
 run_dates: [2026-12-06, 2026-12-07]   # spread over days: provider load changes results
 `
+
+export const LM_EVAL_SMOKE = `
+# Smoke-test a public benchmark against an API model in ~2 minutes and a few cents.
+pip install "lm-eval[api]"
+export ANTHROPIC_API_KEY=...            # never commit keys
+
+lm_eval --model anthropic-chat-completions \\
+  --model_args model=claude-haiku-5-5,num_concurrent=5,max_retries=3 \\
+  --tasks gsm8k_cot \\
+  --num_fewshot 8 \\
+  --apply_chat_template \\
+  --limit 20 \\
+  --log_samples \\
+  --output_path results/
+
+# --limit 20      → only 20 questions: check the pipeline works before paying for all 1,319
+# --log_samples   → one JSON record per question, so you can audit WHY each answer scored 0 or 1
+# Drop --limit for a real run, and report every flag above next to the score.
+`
+
+export const LM_EVAL_SAMPLE = `
+{
+  "doc_id": 7,
+  "doc": { "question": "Natalia sold clips to 48 of her friends in April, and then she sold half as many clips in May. How many clips did Natalia sell altogether in April and May?" },
+  "target": "72",
+  "resps": [["Natalia sold 48 / 2 = 24 clips in May. 48 + 24 = 72. The answer is 72."]],
+  "filtered_resps": ["72"],
+  "exact_match": 1.0
+}
+`
